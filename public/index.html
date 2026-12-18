@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Badiyadukka Division Management Portal</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="./css/main.css" rel="stylesheet" />
+  <link href="./css/admin.css" rel="stylesheet" />
+</head>
+<body>
+  <!-- Admin Login Screen -->
+  <div id="login-screen" class="container py-5">
+    <div class="row justify-content-center">
+      <div class="col-md-5 col-lg-4">
+        <div class="card p-4 mt-4">
+          <div class="mb-3">
+            <div class="small fw-semibold text-brand text-uppercase">Badiyadukka Division</div>
+            <h1 class="h4 fw-bold mb-1">Admin Sign In</h1>
+            <p class="small text-muted mb-0">Organization &amp; Registration Portal</p>
+          </div>
+          <div id="login-error" class="alert alert-danger small d-none" role="alert"></div>
+          <form id="login-form">
+            <div class="mb-3">
+              <label class="form-label" for="login-email">Email</label>
+              <input type="email" class="form-control" id="login-email" required autocomplete="email" />
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="login-password">Password</label>
+              <input type="password" class="form-control" id="login-password" required autocomplete="current-password" />
+            </div>
+            <button type="submit" class="btn btn-primary w-100" id="login-submit-btn">Sign In</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Portal Shell -->
+  <div id="admin-shell" class="admin-shell d-none">
+    <!-- Mobile Drawer Overlay (Mobile Only) -->
+    <div id="mobile-drawer-backdrop" class="mobile-drawer-backdrop d-lg-none"></div>
+
+    <aside id="admin-sidebar" class="admin-sidebar p-3 d-flex flex-column">
+      <div class="mb-4 px-2 pt-1">
+        <div class="fw-bold fs-6 text-white tracking-tight">BADIYADUKKA</div>
+        <div class="small text-uppercase" style="color: #94a3b8; font-size: 0.7rem; letter-spacing: 0.06em;">
+          Division Management Portal
+        </div>
+      </div>
+
+      <nav class="nav flex-column gap-1 mb-auto">
+        <a href="#dashboard" class="nav-link admin-nav-link active" data-route="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Dashboard</span>
+        </a>
+        <a href="#organizations" class="nav-link admin-nav-link" data-route="organizations">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Sectors &amp; Units</span>
+        </a>
+        <a href="#registrations" class="nav-link admin-nav-link" data-route="registrations">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Registrations</span>
+        </a>
+        <a href="#submissions" class="nav-link admin-nav-link" data-route="submissions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Submissions</span>
+        </a>
+        <a href="#analytics" class="nav-link admin-nav-link" data-route="analytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>Analytics</span>
+        </a>
+        <a href="#excel-tools" class="nav-link admin-nav-link" data-route="excel-tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Export &amp; Sheets</span>
+        </a>
+      </nav>
+
+      <div class="pt-3 mt-3 border-top border-secondary">
+        <div class="small text-truncate mb-2 px-1" style="color: #cbd5e1;" id="admin-user-email"></div>
+        <button class="btn btn-sm btn-outline-light w-100 d-flex align-items-center justify-content-center gap-2" id="admin-logout-btn">
+          <span>Logout</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="admin-content-wrap">
+      <!-- Mobile Top Header (Mobile Only) -->
+      <header class="mobile-topbar d-lg-none">
+        <button type="button" class="mobile-hamburger-btn" id="mobile-menu-btn" aria-label="Open menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+        <div class="fw-bold text-dark text-truncate">Badiyadukka Division</div>
+        <div style="width: 38px;"></div>
+      </header>
+
+      <main class="admin-main">
+        <div id="admin-view-container"></div>
+      </main>
+    </div>
+
+    <!-- Mobile Floating Bottom Navigation (Mobile Only) -->
+    <nav class="mobile-bottom-nav d-lg-none" id="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <button type="button" class="mobile-nav-item active" data-route="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Dashboard</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-route="organizations">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Sectors</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-route="registrations">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>Forms</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-route="submissions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>Submissions</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-more-btn" data-route="more">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+        <span>More</span>
+      </button>
+    </nav>
+
+    <!-- Mobile "More" Bottom Sheet (Mobile Only) -->
+    <div id="mobile-more-backdrop" class="mobile-sheet-backdrop d-lg-none"></div>
+    <div id="mobile-more-sheet" class="mobile-more-sheet d-lg-none" aria-hidden="true">
+      <div class="mobile-sheet-handle"></div>
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <span class="fw-bold text-dark">More Options</span>
+        <button type="button" class="btn-close btn-sm" id="mobile-more-close" aria-label="Close"></button>
+      </div>
+      <div class="d-grid gap-2 mb-3">
+        <button type="button" class="mobile-sheet-link admin-nav-link" data-route="analytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>Analytics</span>
+        </button>
+        <button type="button" class="mobile-sheet-link admin-nav-link" data-route="excel-tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Export &amp; Sheets</span>
+        </button>
+      </div>
+      <div class="border-top pt-3 d-flex justify-content-between align-items-center gap-2">
+        <div class="small text-muted text-truncate" id="mobile-sheet-user-email"></div>
+        <button type="button" class="btn btn-sm btn-outline-danger" id="mobile-sheet-logout">Logout</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
+  <script type="module" src="./js/core/router.js"></script>
+</body>
+</html>

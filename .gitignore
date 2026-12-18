@@ -1,0 +1,9 @@
+node_modules/
+functions/node_modules/
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+*.env
+serviceAccountKey*.json
+.DS_Store
+Thumbs.db

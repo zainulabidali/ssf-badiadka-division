@@ -1,0 +1,468 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: organizations/{divisionId}
+// Fields:
+//   - name: string (required, 1..120 chars)
+//   - active: bool (required)
+//   - code: string (optional, 1..40 chars)
+//   - logoUrl: string (optional, 1..500 chars)
+//   - description: string (optional, 0..1000 chars)
+//   - contactEmail: string (optional, valid email, <= 254 chars)
+//   - contactPhone: string (optional, 1..20 chars)
+//   - address: string (optional, 0..500 chars)
+//   - settings: map (optional, <= 30 keys)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//   - createdBy: string (optional, 1..128 chars, immutable)
+//   - updatedBy: string (optional, 1..128 chars)
+//
+// Collection: sectors/{sectorId}
+// Fields:
+//   - divisionId: string (required, 1..128 chars, immutable)
+//   - name: string (required, 1..120 chars)
+//   - active: bool (required)
+//   - code: string (optional, 1..40 chars)
+//   - description: string (optional, 0..500 chars)
+//   - sortOrder: number (optional)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//   - createdBy: string (optional, 1..128 chars, immutable)
+//   - updatedBy: string (optional, 1..128 chars)
+//
+// Collection: units/{unitId}
+// Fields:
+//   - divisionId: string (required, 1..128 chars, immutable)
+//   - sectorId: string (required, 1..128 chars)
+//   - name: string (required, 1..120 chars)
+//   - active: bool (required)
+//   - code: string (optional, 1..40 chars)
+//   - description: string (optional, 0..500 chars)
+//   - sortOrder: number (optional)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//   - createdBy: string (optional, 1..128 chars, immutable)
+//   - updatedBy: string (optional, 1..128 chars)
+//
+// Collection: registrationForms/{formId}
+// Fields:
+//   - slug: string (required, 3..100 chars)
+//   - title: string (required, 1..200 chars)
+//   - status: string (required, 'draft' | 'published' | 'closed' | 'archived')
+//   - scopeType: string (required, 'all_sectors' | 'selected_sectors' | 'selected_units')
+//   - currentVersion: int (required, >= 1)
+//   - divisionId: string (optional, 1..128 chars)
+//   - description: string (optional, 0..5000 chars)
+//   - selectedSectorIds: list (optional, <= 200 items)
+//   - selectedUnitIds: list (optional, <= 500 items)
+//   - sections: list (optional, <= 50 items)
+//   - fields: list (optional, <= 100 items)
+//   - settings: map (optional, <= 40 keys)
+//   - bannerUrl: string (optional, 1..500 chars)
+//   - logoUrl: string (optional, 0..1000 chars)
+//   - logoPath: string (optional, 0..500 chars)
+//   - opensAt: timestamp (optional)
+//   - closesAt: timestamp (optional)
+//   - publishedAt: timestamp (optional)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//   - createdBy: string (optional, 1..128 chars, immutable)
+//   - updatedBy: string (optional, 1..128 chars)
+//
+// Subcollection: registrationForms/{formId}/versions/{versionId}
+//   - Immutable snapshots created when publishing/updating a form version.
+//
+// Subcollection: registrationForms/{formId}/submissions/{submissionId}
+//   - Public read/update/delete strictly DENIED.
+//   - Public create allowed only for published forms with 'pending' status and active sector/unit.
+//   - Admin read/write/delete allowed for division/super admins (manual entry / Excel import).
+//
+// Subcollections:
+//   - registrationForms/{formId}/shards/{shardId} (Admin read-only, CF Admin SDK write)
+//   - registrationForms/{formId}/aggregates/{aggregateId} (Admin read-only, CF Admin SDK write)
+//
+// Collection: idempotencyKeys/{keyHash}
+//   - Cloud Functions Admin SDK only (all client read/write denied).
+//
+// Collection: adminUsers/{userId}
+//   - Self or division admin can get; division admin can list; super admin can create/update/delete.
+//
+// Collection: auditLogs/{logId}
+//   - Division admin can read; immutable (Cloud Functions Admin SDK write only).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasActiveAdminRole(roles) {
+      let adminPath = /databases/$(database)/documents/adminUsers/$(request.auth.uid);
+      return exists(adminPath)
+        && get(adminPath).data.get('active', false) == true
+        && get(adminPath).data.get('role', '') in roles;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated()
+        && (
+          ('role' in request.auth.token && request.auth.token.role == 'super_admin')
+          || hasActiveAdminRole(['super_admin'])
+        );
+    }
+
+    function isDivisionAdmin() {
+      return isAuthenticated()
+        && (
+          ('role' in request.auth.token && request.auth.token.role in ['super_admin', 'division_admin'])
+          || hasActiveAdminRole(['super_admin', 'division_admin'])
+        );
+    }
+
+    // Future RBAC helpers for sector_admin and unit_admin roles:
+    // function isSectorAdmin(sectorId) {
+    //   return isAuthenticated()
+    //     && request.auth.token.role == 'sector_admin'
+    //     && request.auth.token.sectorId == sectorId;
+    // }
+    //
+    // function isUnitAdmin(unitId) {
+    //   return isAuthenticated()
+    //     && request.auth.token.role == 'unit_admin'
+    //     && request.auth.token.unitId == unitId;
+    // }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string
+        && request.resource.data[field].size() >= minLen
+        && request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is string
+          && request.resource.data[field].size() >= minLen
+          && request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(field) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] is number;
+    }
+
+    function isValidOptionalTimestamp(field) {
+      return !(field in request.resource.data)
+        || request.resource.data[field] == null
+        || request.resource.data[field] is timestamp;
+    }
+
+    function isValidOptionalList(field, maxSize) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is list
+          && request.resource.data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalMap(field, maxKeys) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is map
+          && request.resource.data[field].keys().size() <= maxKeys);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidOrganization(data) {
+      return hasRequiredFields(['name', 'active'])
+        && data.keys().size() <= 30
+        && validStringLength('name', 1, 120)
+        && data.active is bool
+        && isValidOptionalString('code', 0, 40)
+        && isValidOptionalString('logoUrl', 0, 500)
+        && isValidOptionalString('description', 0, 1000)
+        && (!('contactEmail' in data) || isValidEmail(data.contactEmail))
+        && isValidOptionalString('contactPhone', 1, 20)
+        && isValidOptionalString('address', 0, 500)
+        && isValidOptionalMap('settings', 30)
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalTimestamp('updatedAt')
+        && isValidOptionalString('createdBy', 0, 128)
+        && isValidOptionalString('updatedBy', 0, 128);
+    }
+
+    function isValidSector(data) {
+      return hasRequiredFields(['divisionId', 'name', 'active'])
+        && data.keys().size() <= 25
+        && validStringLength('divisionId', 1, 128)
+        && validStringLength('name', 1, 120)
+        && data.active is bool
+        && isValidOptionalString('code', 0, 40)
+        && isValidOptionalString('description', 0, 500)
+        && isValidOptionalNumber('sortOrder')
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalTimestamp('updatedAt')
+        && isValidOptionalString('createdBy', 0, 128)
+        && isValidOptionalString('updatedBy', 0, 128);
+    }
+
+    function isValidUnit(data) {
+      return hasRequiredFields(['divisionId', 'sectorId', 'name', 'active'])
+        && data.keys().size() <= 25
+        && validStringLength('divisionId', 1, 128)
+        && validStringLength('sectorId', 1, 128)
+        && isValidOptionalString('sectorName', 0, 120)
+        && validStringLength('name', 1, 120)
+        && data.active is bool
+        && isValidOptionalString('code', 0, 40)
+        && isValidOptionalString('description', 0, 500)
+        && isValidOptionalNumber('sortOrder')
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalTimestamp('updatedAt')
+        && isValidOptionalString('createdBy', 0, 128)
+        && isValidOptionalString('updatedBy', 0, 128);
+    }
+
+    function isValidRegistrationForm(data) {
+      return hasRequiredFields(['slug', 'title', 'status', 'scopeType', 'currentVersion'])
+        && data.keys().size() <= 40
+        && validStringLength('slug', 3, 100)
+        && validStringLength('title', 1, 200)
+        && data.status in ['draft', 'published', 'closed', 'archived']
+        && data.scopeType in ['all_sectors', 'selected_sectors', 'selected_units']
+        && data.currentVersion is int
+        && data.currentVersion >= 1
+        && isValidOptionalString('divisionId', 0, 128)
+        && isValidOptionalString('description', 0, 5000)
+        && isValidOptionalString('instructions', 0, 5000)
+        && isValidOptionalList('selectedSectorIds', 200)
+        && isValidOptionalList('selectedUnitIds', 500)
+        && isValidOptionalList('allowedSectorIds', 200)
+        && isValidOptionalList('allowedUnitIds', 500)
+        && isValidOptionalList('sections', 50)
+        && isValidOptionalList('fields', 100)
+        && isValidOptionalMap('settings', 40)
+        && isValidOptionalNumber('submissionCount')
+        && isValidOptionalString('bannerUrl', 1, 500)
+        && isValidOptionalString('logoUrl', 0, 1000)
+        && isValidOptionalString('logoPath', 0, 500)
+        && isValidOptionalTimestamp('opensAt')
+        && isValidOptionalTimestamp('closesAt')
+        && isValidOptionalTimestamp('publishedAt')
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalTimestamp('updatedAt')
+        && isValidOptionalString('createdBy', 0, 128)
+        && isValidOptionalString('updatedBy', 0, 128);
+    }
+
+    function isValidFormVersion(data) {
+      return data.keys().size() > 0
+        && data.keys().size() <= 30
+        && (!('version' in data) || (data.version is int && data.version >= 1))
+        && (!('versionNumber' in data) || (data.versionNumber is int && data.versionNumber >= 1))
+        && isValidOptionalString('title', 1, 200)
+        && isValidOptionalString('description', 0, 5000)
+        && isValidOptionalString('instructions', 0, 5000)
+        && isValidOptionalList('allowedSectorIds', 200)
+        && isValidOptionalList('allowedUnitIds', 500)
+        && isValidOptionalList('sections', 50)
+        && isValidOptionalList('fields', 100)
+        && isValidOptionalMap('settings', 40)
+        && isValidOptionalNumber('submissionCount')
+        && isValidOptionalString('logoUrl', 0, 1000)
+        && isValidOptionalString('logoPath', 0, 500)
+        && isValidOptionalTimestamp('publishedAt')
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalString('createdBy', 0, 128);
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().size() > 0
+        && data.keys().size() <= 60
+        && isValidOptionalString('formId', 1, 128)
+        && (!('formVersion' in data) || (data.formVersion is int && data.formVersion >= 1))
+        && isValidOptionalString('registrationNumber', 1, 60)
+        && isValidOptionalString('idempotencyKey', 1, 128)
+        && isValidOptionalString('sectorId', 1, 128)
+        && isValidOptionalString('sectorName', 0, 120)
+        && isValidOptionalString('unitId', 1, 128)
+        && isValidOptionalString('unitName', 0, 120)
+        && isValidOptionalString('status', 1, 50)
+        && isValidOptionalString('classFilterValue', 0, 120)
+        && isValidOptionalString('mobileNumber', 1, 20)
+        && isValidOptionalString('applicantName', 1, 200)
+        && isValidOptionalString('applicantNameLower', 0, 200)
+        && isValidOptionalString('source', 1, 40)
+        && isValidOptionalMap('answers', 100)
+        && isValidOptionalMap('data', 100)
+        && isValidOptionalList('editHistory', 50)
+        && isValidOptionalTimestamp('submittedAt')
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalTimestamp('updatedAt')
+        && isValidOptionalString('createdBy', 1, 128)
+        && isValidOptionalString('updatedBy', 1, 128);
+    }
+
+    function isValidAdminUser(data, userId) {
+      return hasRequiredFields(['role', 'active'])
+        && data.keys().size() <= 25
+        && (!('uid' in data) || data.uid == userId)
+        && (!('email' in data) || isValidEmail(data.email))
+        && data.role in ['super_admin', 'division_admin', 'sector_admin', 'unit_admin']
+        && data.active is bool
+        && isValidOptionalString('name', 1, 120)
+        && isValidOptionalString('displayName', 1, 120)
+        && isValidOptionalString('sectorId', 1, 128)
+        && isValidOptionalString('unitId', 1, 128)
+        && isValidOptionalTimestamp('createdAt')
+        && isValidOptionalTimestamp('updatedAt')
+        && isValidOptionalString('createdBy', 1, 128)
+        && isValidOptionalString('updatedBy', 1, 128);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Organizations (Division record)
+    match /organizations/{divisionId} {
+      allow get, list: if resource.data.active == true || isDivisionAdmin();
+      allow create: if isDivisionAdmin() && isValidOrganization(request.resource.data);
+      allow update: if isDivisionAdmin()
+        && isValidOrganization(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if false;
+    }
+
+    // Sectors
+    match /sectors/{sectorId} {
+      allow get, list: if resource.data.active == true || isDivisionAdmin();
+      allow create: if isDivisionAdmin() && isValidSector(request.resource.data);
+      allow update: if isDivisionAdmin()
+        && isValidSector(request.resource.data)
+        && areImmutableFieldsUnchanged(['divisionId', 'createdAt', 'createdBy']);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Units
+    match /units/{unitId} {
+      allow get, list: if resource.data.active == true || isDivisionAdmin();
+      allow create: if isDivisionAdmin() && isValidUnit(request.resource.data);
+      allow update: if isDivisionAdmin()
+        && isValidUnit(request.resource.data)
+        && areImmutableFieldsUnchanged(['divisionId', 'createdAt', 'createdBy']);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Registration Forms
+    match /registrationForms/{formId} {
+      allow get, list: if resource.data.status in ['published', 'closed'] || isDivisionAdmin();
+      allow create: if isDivisionAdmin() && isValidRegistrationForm(request.resource.data);
+      allow update: if isDivisionAdmin()
+        && isValidRegistrationForm(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isSuperAdmin();
+
+      // Immutable form version snapshots
+      match /versions/{versionId} {
+        allow get, list: if get(/databases/$(database)/documents/registrationForms/$(formId)).data.status in ['published', 'closed']
+          || isDivisionAdmin();
+        allow create: if isDivisionAdmin() && isValidFormVersion(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // Form submissions (Public reads/updates/deletes strictly denied; strictly validated public creates allowed for published forms)
+      match /submissions/{submissionId} {
+        function isAllowedPublicSubmission() {
+          let formDoc = get(/databases/$(database)/documents/registrationForms/$(formId)).data;
+          return formDoc.status == 'published'
+            && isValidSubmission(request.resource.data)
+            && request.resource.data.status == 'pending'
+            && request.resource.data.sectorId is string
+            && get(/databases/$(database)/documents/sectors/$(request.resource.data.sectorId)).data.active == true
+            && request.resource.data.unitId is string
+            && get(/databases/$(database)/documents/units/$(request.resource.data.unitId)).data.active == true
+            && get(/databases/$(database)/documents/units/$(request.resource.data.unitId)).data.sectorId == request.resource.data.sectorId
+            && (formDoc.scopeType != 'selected_sectors' || request.resource.data.sectorId in formDoc.get('allowedSectorIds', []))
+            && (formDoc.scopeType != 'selected_units' || request.resource.data.unitId in formDoc.get('allowedUnitIds', []));
+        }
+
+        allow get, list: if isDivisionAdmin();
+        allow create: if (isDivisionAdmin() && isValidSubmission(request.resource.data))
+          || isAllowedPublicSubmission();
+        allow update: if isDivisionAdmin()
+          && isValidSubmission(request.resource.data)
+          && areImmutableFieldsUnchanged(['submittedAt', 'createdAt', 'createdBy']);
+        allow delete: if isDivisionAdmin();
+      }
+
+      // Distributed counter shards (Cloud Functions Admin SDK writes only)
+      match /shards/{shardId} {
+        allow get, list: if isDivisionAdmin();
+        allow write: if false;
+      }
+
+      // Precomputed form aggregates (Cloud Functions Admin SDK writes only)
+      match /aggregates/{aggregateId} {
+        allow get, list: if isDivisionAdmin();
+        allow write: if false;
+      }
+    }
+
+    // Idempotency keys (Cloud Functions Admin SDK only)
+    match /idempotencyKeys/{keyHash} {
+      allow read, write: if false;
+    }
+
+    // Admin users metadata
+    match /adminUsers/{userId} {
+      allow get: if isOwner(userId) || isDivisionAdmin();
+      allow list: if isDivisionAdmin();
+      allow create: if isSuperAdmin() && isValidAdminUser(request.resource.data, userId);
+      allow update: if isSuperAdmin()
+        && isValidAdminUser(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt', 'createdBy']);
+      allow delete: if isSuperAdmin();
+    }
+
+    // Audit logs (Immutable; written exclusively by Cloud Functions Admin SDK)
+    match /auditLogs/{logId} {
+      allow get, list: if isDivisionAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Default-Deny Fallback
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

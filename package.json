@@ -1,0 +1,9 @@
+{
+  "name": "ssf-badiadka-division",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js",
+    "test": "node --test tests/validation.test.js"
+  }
+}

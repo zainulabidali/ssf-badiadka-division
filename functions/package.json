@@ -1,0 +1,19 @@
+{
+  "name": "badiyadukka-division-functions",
+  "description": "Cloud Functions for Badiyadukka Division Management Portal",
+  "version": "1.0.0",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test ../tests/validation.test.js",
+    "init-admin": "node scripts/init-super-admin.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "firebase-admin": "^13.0.1",
+    "firebase-functions": "^6.1.1",
+    "xlsx": "^0.18.5"
+  }
+}

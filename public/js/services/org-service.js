@@ -1,0 +1,355 @@
+import { DIVISION_ID } from "../config/firebase-config.js";
+import {
+  getCached,
+  setCached,
+  invalidateCache,
+  getLocalCollection,
+  setLocalCollection,
+  mergeLocalCollectionDelta,
+  clearLocalCollection,
+  toFirestoreTimestamp,
+} from "../core/cache.js";
+import {
+  db,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  addDoc,
+  setDoc,
+  updateDoc,
+  query,
+  where,
+  orderBy,
+  serverTimestamp,
+  dedupedRead,
+  auditAction,
+} from "../core/db.js";
+
+const SECTORS_CACHE_KEY = "sectors_all";
+const UNITS_CACHE_KEY = "units_all";
+
+export async function getDivisionInfo() {
+  const cached = getCached("division_info");
+  if (cached) return cached;
+
+  return dedupedRead("division_info", async () => {
+    const ref = doc(db, "organizations", DIVISION_ID);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const data = { id: snap.id, ...snap.data() };
+      setCached("division_info", data);
+      return data;
+    }
+    const fallback = {
+      id: DIVISION_ID,
+      name: "Badiyadukka Division",
+      logoUrl: "",
+      active: true,
+    };
+    return fallback;
+  });
+}
+
+export async function ensureDivisionExists() {
+  if (getCached("division_ensured")) return;
+  const ref = doc(db, "organizations", DIVISION_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) {
+    await setDoc(ref, {
+      name: "Badiyadukka Division",
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    invalidateCache("division_info");
+  }
+  setCached("division_ensured", true, 30 * 60 * 1000);
+}
+
+export async function getAllSectors(forceRefresh = false, fullResync = false) {
+  if (fullResync) {
+    clearLocalCollection("sectors");
+    invalidateCache("sectors");
+  }
+  if (!forceRefresh && !fullResync) {
+    const cached = getCached(SECTORS_CACHE_KEY);
+    if (cached) return cached;
+  }
+
+  return dedupedRead(SECTORS_CACHE_KEY, async () => {
+    const local = getLocalCollection("sectors");
+    let list;
+    const syncTime = Date.now();
+
+    if (local && local.lastSyncedAt > 0 && !fullResync) {
+      if (!forceRefresh) {
+        // Cache-first: return immediately
+        setCached(SECTORS_CACHE_KEY, local.items);
+        return local.items;
+      }
+      // Delta sync: fetch only updated/new sectors
+      const qDelta = query(
+        collection(db, "sectors"),
+        where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
+      );
+      const snap = await getDocs(qDelta);
+      const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list = mergeLocalCollectionDelta("sectors", delta, syncTime).sort((a, b) =>
+        (a.name || "").localeCompare(b.name || "")
+      );
+    } else {
+      const q = query(collection(db, "sectors"), orderBy("name", "asc"));
+      const snap = await getDocs(q);
+      list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setLocalCollection("sectors", list, syncTime);
+    }
+
+    setCached(SECTORS_CACHE_KEY, list);
+    return list;
+  });
+}
+
+export async function getActiveSectors(forceRefresh = false) {
+  if (!forceRefresh) {
+    const allCached = getCached(SECTORS_CACHE_KEY);
+    if (allCached) {
+      return allCached.filter((s) => s.active !== false);
+    }
+    const cached = getCached("sectors_active");
+    if (cached) return cached;
+  }
+  return dedupedRead("sectors_active", async () => {
+    const q = query(
+      collection(db, "sectors"),
+      where("active", "==", true),
+      orderBy("name", "asc")
+    );
+    const snap = await getDocs(q);
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    setCached("sectors_active", list);
+    return list;
+  });
+}
+
+export async function getAllUnits(forceRefresh = false, fullResync = false) {
+  if (fullResync) {
+    clearLocalCollection("units");
+    invalidateCache("units");
+  }
+  if (!forceRefresh && !fullResync) {
+    const cached = getCached(UNITS_CACHE_KEY);
+    if (cached) return cached;
+  }
+
+  return dedupedRead(UNITS_CACHE_KEY, async () => {
+    const local = getLocalCollection("units");
+    let list;
+    const syncTime = Date.now();
+
+    if (local && local.lastSyncedAt > 0 && !fullResync) {
+      if (!forceRefresh) {
+        setCached(UNITS_CACHE_KEY, local.items);
+        return local.items;
+      }
+      // Delta sync: fetch only updated/new units
+      const qDelta = query(
+        collection(db, "units"),
+        where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
+      );
+      const snap = await getDocs(qDelta);
+      const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list = mergeLocalCollectionDelta("units", delta, syncTime).sort((a, b) =>
+        (a.name || "").localeCompare(b.name || "")
+      );
+    } else {
+      const q = query(collection(db, "units"), orderBy("name", "asc"));
+      const snap = await getDocs(q);
+      list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setLocalCollection("units", list, syncTime);
+    }
+
+    setCached(UNITS_CACHE_KEY, list);
+    return list;
+  });
+}
+
+export async function getActiveUnitsBySector(sectorId) {
+  const key = `units_active_${sectorId}`;
+  const cached = getCached(key);
+  if (cached) return cached;
+
+  return dedupedRead(key, async () => {
+    const q = query(
+      collection(db, "units"),
+      where("active", "==", true),
+      where("sectorId", "==", sectorId),
+      orderBy("name", "asc")
+    );
+    const snap = await getDocs(q);
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    setCached(key, list);
+    return list;
+  });
+}
+
+export async function createSector({ name, code = "" }) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("Sector name is required.");
+
+  const existing = await getAllSectors();
+  if (existing.some((s) => s.name.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`Sector "${cleanName}" already exists.`);
+  }
+
+  const payload = {
+    divisionId: DIVISION_ID,
+    name: cleanName,
+    active: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  const cleanCode = String(code || "").trim();
+  if (cleanCode) payload.code = cleanCode;
+
+  const ref = await addDoc(collection(db, "sectors"), payload);
+
+  mergeLocalCollectionDelta(
+    "sectors",
+    [{ id: ref.id, divisionId: DIVISION_ID, name: cleanName, ...(cleanCode ? { code: cleanCode } : {}), active: true, updatedAt: new Date() }],
+    Date.now()
+  );
+  invalidateCache("sectors");
+  await auditAction("SECTOR_CREATE", "sector", ref.id, { name: cleanName });
+  return ref.id;
+}
+
+export async function updateSector(sectorId, { name, code = "" }) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("Sector name is required.");
+
+  const existing = await getAllSectors();
+  if (existing.some((s) => s.id !== sectorId && s.name.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`Another Sector named "${cleanName}" already exists.`);
+  }
+
+  const patch = {
+    name: cleanName,
+    updatedAt: serverTimestamp(),
+  };
+  const cleanCode = String(code || "").trim();
+  if (cleanCode) patch.code = cleanCode;
+
+  await updateDoc(doc(db, "sectors", sectorId), patch);
+
+  const prev = existing.find((s) => s.id === sectorId) || {};
+  mergeLocalCollectionDelta(
+    "sectors",
+    [{ ...prev, id: sectorId, name: cleanName, ...(cleanCode ? { code: cleanCode } : {}), updatedAt: new Date() }],
+    Date.now()
+  );
+  invalidateCache("sectors");
+  await auditAction("SECTOR_UPDATE", "sector", sectorId, { name: cleanName });
+}
+
+export async function toggleSectorStatus(sectorId, active) {
+  await updateDoc(doc(db, "sectors", sectorId), {
+    active: Boolean(active),
+    updatedAt: serverTimestamp(),
+  });
+  const existing = await getAllSectors();
+  const prev = existing.find((s) => s.id === sectorId);
+  if (prev) {
+    mergeLocalCollectionDelta("sectors", [{ ...prev, active: Boolean(active), updatedAt: new Date() }], Date.now());
+  }
+  invalidateCache("sectors");
+  await auditAction(active ? "SECTOR_ACTIVATE" : "SECTOR_DEACTIVATE", "sector", sectorId);
+}
+
+export async function createUnit({ name, sectorId }) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("Unit name is required.");
+  if (!sectorId) throw new Error("Sector selection is required.");
+
+  const [sectors, units] = await Promise.all([getAllSectors(), getAllUnits()]);
+  const sector = sectors.find((s) => s.id === sectorId);
+  if (!sector) throw new Error("Selected Sector does not exist.");
+
+  if (
+    units.some(
+      (u) => u.sectorId === sectorId && u.name.toLowerCase() === cleanName.toLowerCase()
+    )
+  ) {
+    throw new Error(`Unit "${cleanName}" already exists in ${sector.name}.`);
+  }
+
+  const ref = await addDoc(collection(db, "units"), {
+    divisionId: DIVISION_ID,
+    sectorId,
+    sectorName: sector.name,
+    name: cleanName,
+    active: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  mergeLocalCollectionDelta(
+    "units",
+    [{ id: ref.id, divisionId: DIVISION_ID, sectorId, sectorName: sector.name, name: cleanName, active: true, updatedAt: new Date() }],
+    Date.now()
+  );
+  invalidateCache("units");
+  await auditAction("UNIT_CREATE", "unit", ref.id, { name: cleanName, sectorId });
+  return ref.id;
+}
+
+export async function updateUnit(unitId, { name, sectorId }) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("Unit name is required.");
+  if (!sectorId) throw new Error("Sector selection is required.");
+
+  const [sectors, units] = await Promise.all([getAllSectors(), getAllUnits()]);
+  const sector = sectors.find((s) => s.id === sectorId);
+  if (!sector) throw new Error("Selected Sector does not exist.");
+
+  if (
+    units.some(
+      (u) =>
+        u.id !== unitId &&
+        u.sectorId === sectorId &&
+        u.name.toLowerCase() === cleanName.toLowerCase()
+    )
+  ) {
+    throw new Error(`Unit "${cleanName}" already exists in ${sector.name}.`);
+  }
+
+  await updateDoc(doc(db, "units", unitId), {
+    name: cleanName,
+    sectorId,
+    sectorName: sector.name,
+    updatedAt: serverTimestamp(),
+  });
+
+  const prev = units.find((u) => u.id === unitId) || {};
+  mergeLocalCollectionDelta(
+    "units",
+    [{ ...prev, id: unitId, name: cleanName, sectorId, sectorName: sector.name, updatedAt: new Date() }],
+    Date.now()
+  );
+  invalidateCache("units");
+  await auditAction("UNIT_UPDATE", "unit", unitId, { name: cleanName, sectorId });
+}
+
+export async function toggleUnitStatus(unitId, active) {
+  await updateDoc(doc(db, "units", unitId), {
+    active: Boolean(active),
+    updatedAt: serverTimestamp(),
+  });
+  const units = await getAllUnits();
+  const prev = units.find((u) => u.id === unitId);
+  if (prev) {
+    mergeLocalCollectionDelta("units", [{ ...prev, active: Boolean(active), updatedAt: new Date() }], Date.now());
+  }
+  invalidateCache("units");
+  await auditAction(active ? "UNIT_ACTIVATE" : "UNIT_DEACTIVATE", "unit", unitId);
+}

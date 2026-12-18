@@ -1,0 +1,46 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && (
+          ('role' in request.auth.token && request.auth.token.role in ['super_admin', 'division_admin'])
+          || (
+            firestore.exists(/databases/(default)/documents/adminUsers/$(request.auth.uid))
+            && firestore.get(/databases/(default)/documents/adminUsers/$(request.auth.uid)).data.active == true
+            && firestore.get(/databases/(default)/documents/adminUsers/$(request.auth.uid)).data.role in ['super_admin', 'division_admin']
+          )
+        );
+    }
+
+    function isAllowedPublicUpload() {
+      return request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|png|webp)')
+          || request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    // Public registration file uploads (scoped by formId and random uploadId, no listing)
+    match /public-uploads/{formId}/{uploadId}/{fileName} {
+      allow create: if isAllowedPublicUpload();
+      allow read: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    // Organization assets (e.g., division logo)
+    match /org-assets/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin()
+        && request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|svg\\+xml)');
+    }
+
+    // Deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

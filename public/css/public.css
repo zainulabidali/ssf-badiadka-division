@@ -1,0 +1,238 @@
+.public-body {
+  font-family: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: #f4f5f9;
+  color: #111827;
+  min-height: 100vh;
+}
+
+.public-wrapper {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3.5rem;
+}
+
+@media (min-width: 768px) {
+  .public-wrapper {
+    padding: 2.5rem 1rem 4rem;
+  }
+}
+
+.public-card {
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+}
+
+.public-header {
+  border-top: 5px solid var(--primary-purple);
+  text-align: center;
+}
+
+.public-logo {
+  max-height: 88px;
+  max-width: 180px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 0.9rem;
+  border-radius: 0.5rem;
+}
+
+.public-division-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary-purple);
+  background-color: var(--primary-purple-soft);
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  margin-bottom: 0.65rem;
+}
+
+.public-title {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: #111827;
+  line-height: 1.3;
+  margin-bottom: 0.35rem;
+}
+
+@media (min-width: 768px) {
+  .public-title {
+    font-size: 1.7rem;
+  }
+}
+
+.public-section-header {
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: #1e293b;
+  border-bottom: 1px solid #e5e7eb;
+  padding-bottom: 0.5rem;
+  margin-top: 1.75rem;
+  margin-bottom: 1rem;
+}
+
+.public-card .form-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #1f2937;
+  margin-bottom: 0.4rem;
+}
+
+.public-card .form-control,
+.public-card .form-select {
+  min-height: 44px;
+  border-radius: 0.55rem;
+  border-color: #d1d5db;
+  font-size: 0.9375rem;
+  padding: 0.55rem 0.85rem;
+}
+
+.public-card textarea.form-control {
+  min-height: 96px;
+}
+
+.public-card .form-control:focus,
+.public-card .form-select:focus {
+  border-color: var(--primary-purple);
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.14);
+}
+
+.public-submit-btn {
+  min-height: 48px;
+  font-size: 1rem;
+  font-weight: 600;
+  border-radius: 0.6rem;
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: opacity 0.2s ease, transform 0.15s ease;
+}
+
+.public-submit-btn.is-sending {
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.send-plane-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.public-submit-btn.is-sending .send-plane-icon {
+  animation: planeFly 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.public-submit-btn.is-sending .send-btn-text {
+  animation: sendTextPulse 1.15s ease-in-out infinite;
+}
+
+@keyframes planeFly {
+  0% {
+    transform: translate(-18px, 6px) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(34px, -10px) scale(1.05);
+    opacity: 0;
+  }
+}
+
+@keyframes sendTextPulse {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.reg-number-box {
+  background-color: var(--primary-purple-soft);
+  border: 1px solid #d8b4fe;
+  color: var(--primary-purple-hover);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+/* Success Screen Animations */
+.success-card-enter {
+  animation: successCardIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes successCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.success-check-wrap {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 0.9rem;
+}
+
+.success-check-svg {
+  width: 64px;
+  height: 64px;
+  display: block;
+}
+
+.success-check-circle {
+  stroke: #10b981;
+  stroke-width: 2.5;
+  stroke-dasharray: 166;
+  stroke-dashoffset: 166;
+  animation: checkStroke 0.55s cubic-bezier(0.65, 0, 0.45, 1) 0.1s forwards;
+}
+
+.success-check-path {
+  stroke: #10b981;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: checkStroke 0.35s cubic-bezier(0.65, 0, 0.45, 1) 0.52s forwards;
+}
+
+@keyframes checkStroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.reg-number-pop {
+  animation: regBoxPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both;
+}
+
+@keyframes regBoxPop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

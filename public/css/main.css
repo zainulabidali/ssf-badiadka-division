@@ -1,0 +1,177 @@
+:root {
+  /* Modern Purple / Violet + Dark Navy Reference Palette */
+  --primary-purple: #7c3aed;
+  --primary-purple-hover: #6d28d9;
+  --primary-purple-soft: #f3e8ff;
+  --sidebar-navy: #0f1221;
+  --sidebar-navy-border: #1e243b;
+  --surface-bg: #f6f7fb;
+  --surface-white: #ffffff;
+  --border-light: #e6e8f0;
+  --border-strong: #d5d9e5;
+  --text-dark: #111827;
+  --text-muted: #64748b;
+
+  /* Semantic Status Colors */
+  --success-bg: #ecfdf5;
+  --success-text: #047857;
+  --success-border: #a7f3d0;
+  --warning-bg: #fff7ed;
+  --warning-text: #c2410c;
+  --warning-border: #fed7aa;
+  --danger-bg: #fef2f2;
+  --danger-text: #b91c1c;
+  --danger-border: #fecaca;
+
+  /* Compatibility aliases */
+  --brand-green: var(--primary-purple);
+  --brand-green-hover: var(--primary-purple-hover);
+  --brand-navy: var(--text-dark);
+  --brand-bg: var(--surface-bg);
+  --brand-surface: var(--surface-white);
+  --brand-border: var(--border-light);
+  --brand-text: var(--text-dark);
+  --brand-muted: var(--text-muted);
+}
+
+body {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--surface-bg);
+  color: var(--text-dark);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.classic-heading {
+  font-family: inherit;
+  letter-spacing: -0.02em;
+  color: var(--text-dark);
+}
+
+.btn-primary {
+  background-color: var(--primary-purple);
+  border-color: var(--primary-purple);
+  color: #ffffff;
+  border-radius: 0.5rem;
+  font-weight: 500;
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+  background-color: var(--primary-purple-hover);
+  border-color: var(--primary-purple-hover);
+  color: #ffffff;
+}
+
+.btn-outline-primary {
+  color: var(--primary-purple);
+  border-color: var(--primary-purple);
+  border-radius: 0.5rem;
+  font-weight: 500;
+}
+
+.btn-outline-primary:hover {
+  background-color: var(--primary-purple);
+  border-color: var(--primary-purple);
+  color: #ffffff;
+}
+
+.btn-gold {
+  background-color: var(--primary-purple);
+  border-color: var(--primary-purple);
+  color: #ffffff;
+  border-radius: 0.5rem;
+  font-weight: 500;
+}
+
+.btn-gold:hover {
+  background-color: var(--primary-purple-hover);
+  border-color: var(--primary-purple-hover);
+  color: #ffffff;
+}
+
+.text-brand {
+  color: var(--primary-purple) !important;
+}
+
+.bg-navy {
+  background-color: var(--sidebar-navy) !important;
+  color: #ffffff;
+}
+
+.card {
+  border: 1px solid var(--border-light);
+  border-radius: 0.85rem;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  background-color: var(--surface-white);
+}
+
+.table th {
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  background-color: #f9fafc;
+  border-bottom: 1px solid var(--border-light);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+
+.table td {
+  border-color: var(--border-light);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+
+.badge-status-published,
+.badge-status-approved,
+.badge-status-active {
+  background-color: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid var(--success-border);
+  font-weight: 600;
+  border-radius: 0.375rem;
+  padding: 0.32em 0.65em;
+}
+
+.badge-status-draft,
+.badge-status-pending {
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  border: 1px solid var(--warning-border);
+  font-weight: 600;
+  border-radius: 0.375rem;
+  padding: 0.32em 0.65em;
+}
+
+.badge-status-closed,
+.badge-status-rejected,
+.badge-status-inactive {
+  background-color: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+  font-weight: 600;
+  border-radius: 0.375rem;
+  padding: 0.32em 0.65em;
+}
+
+.badge-status-archived {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  font-weight: 600;
+  border-radius: 0.375rem;
+  padding: 0.32em 0.65em;
+}
+
+.empty-state {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.required-asterisk::after {
+  content: " *";
+  color: #dc2626;
+}

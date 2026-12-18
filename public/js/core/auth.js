@@ -1,0 +1,142 @@
+import {
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { getCached, setCached, invalidateCache } from "./cache.js";
+import { auth, db } from "../config/firebase-config.js";
+
+const ALLOWED_ADMIN_ROLES = ["super_admin", "division_admin"];
+const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function formatAuthError(err) {
+  const code = err?.code || "";
+  switch (code) {
+    case "auth/invalid-credential":
+      return "Invalid email or password. Please verify your credentials or reset your password in Firebase Authentication.";
+    case "auth/user-not-found":
+      return "No Firebase Authentication account was found for this email.";
+    case "auth/wrong-password":
+      return "Incorrect password. Please try again or reset your password in Firebase Authentication.";
+    case "auth/too-many-requests":
+      return "Too many failed sign-in attempts. Please wait a few minutes before trying again.";
+    case "auth/user-disabled":
+      return "This account has been disabled in Firebase Authentication.";
+    case "auth/network-request-failed":
+      return "Network error while contacting Firebase Authentication. Check your connection and try again.";
+    case "permission-denied":
+      return "Permission denied while verifying your admin profile in Firestore. Ensure Security Rules are deployed and your account is provisioned.";
+    case "profile-missing":
+      return "Admin profile not found in Firestore (adminUsers). Run the initial Super Admin setup before signing in.";
+    case "profile-inactive":
+      return "Your admin profile is inactive. Contact a Super Admin to activate your account.";
+    case "role-unauthorized":
+      return "Access denied. This account does not have Division or Super Admin permissions.";
+    default:
+      return err?.message || "Unable to sign in. Please try again.";
+  }
+}
+
+function createCodedError(code) {
+  const err = new Error(formatAuthError({ code }));
+  err.code = code;
+  return err;
+}
+
+export async function resolveAdminRole(user, forceRefresh = false) {
+  const tokenResult = await user.getIdTokenResult(forceRefresh);
+  const claimRole = tokenResult.claims?.role;
+  if (ALLOWED_ADMIN_ROLES.includes(claimRole) && tokenResult.claims?.active !== false) {
+    return { role: claimRole, claims: tokenResult.claims };
+  }
+
+  const cacheKey = `admin_role_${user.uid}`;
+  if (!forceRefresh) {
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+  }
+
+  // Fallback: check adminUsers/{uid} document when custom claims are not yet set
+  let snap;
+  try {
+    snap = await getDoc(doc(db, "adminUsers", user.uid));
+  } catch (err) {
+    if (err?.code === "permission-denied") {
+      throw createCodedError("permission-denied");
+    }
+    throw err;
+  }
+
+  if (!snap.exists()) {
+    return { errorCode: "profile-missing" };
+  }
+
+  const data = snap.data();
+  if (data.active !== true) {
+    return { errorCode: "profile-inactive" };
+  }
+  if (!ALLOWED_ADMIN_ROLES.includes(data.role)) {
+    return { errorCode: "role-unauthorized" };
+  }
+
+  const resolved = { role: data.role, claims: data };
+  setCached(cacheKey, resolved, AUTH_CACHE_TTL_MS);
+  return resolved;
+}
+
+export async function loginAdmin(email, password) {
+  let cred;
+  try {
+    cred = await signInWithEmailAndPassword(auth, String(email || "").trim(), password);
+  } catch (err) {
+    const mapped = new Error(formatAuthError(err));
+    mapped.code = err?.code || "auth/unknown";
+    throw mapped;
+  }
+
+  try {
+    const resolved = await resolveAdminRole(cred.user, true);
+    if (!resolved || resolved.errorCode) {
+      await signOut(auth);
+      throw createCodedError(resolved?.errorCode || "role-unauthorized");
+    }
+    return { user: cred.user, role: resolved.role, claims: resolved.claims };
+  } catch (err) {
+    await signOut(auth).catch(() => {});
+    if (err?.code) {
+      throw err;
+    }
+    throw new Error(formatAuthError(err));
+  }
+}
+
+export async function logoutAdmin() {
+  invalidateCache("admin_role_");
+  await signOut(auth);
+}
+
+export function watchAdminAuth(callback) {
+  return onAuthStateChanged(auth, async (user) => {
+    if (!user) {
+      callback(null);
+      return;
+    }
+    try {
+      const resolved = await resolveAdminRole(user, false);
+      if (!resolved || resolved.errorCode) {
+        const code = resolved?.errorCode || "role-unauthorized";
+        callback({ unauthorized: true, user, code, message: formatAuthError({ code }) });
+        return;
+      }
+      callback({ user, role: resolved.role, claims: resolved.claims });
+    } catch (err) {
+      callback({
+        unauthorized: true,
+        user,
+        code: err?.code || "permission-denied",
+        message: formatAuthError(err),
+      });
+    }
+  });
+}
