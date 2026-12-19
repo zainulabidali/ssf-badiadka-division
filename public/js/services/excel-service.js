@@ -115,32 +115,40 @@ export async function exportRegistrationsServer({
 }
 
 /**
- * Generates a print-ready A4 Attendance & Signature Sheet in a new window.
+ * Builds the HTML document for a print-ready A4 Attendance & Signature Sheet.
  * Supports:
- * - 'per_unit': Separate page per Unit (Sl. No. restarts at 1)
- * - 'per_sector': Sector-wise combined (each Sector starts on a new page, includes Unit column)
- * - 'consolidated': Single continuous table
+ * - layoutMode: 'per_unit' (default), 'per_sector', 'consolidated'
+ * - orientation: 'portrait' (210 x 297 mm) or 'landscape' (297 x 210 mm)
  */
-export function openSignatureSheetPrintWindow({
+export function buildSignatureSheetHtml({
   form,
   divisionName = "BADIADKA Division",
   logoUrl = "",
   items = [],
   layoutMode = "per_unit",
+  orientation = "portrait",
 }) {
   if (!items || items.length === 0) {
     throw new Error("No participants found for the selected filters.");
   }
 
+  const isLandscape = orientation === "landscape";
+  const pageSizeCss = isLandscape ? "A4 landscape" : "A4 portrait";
+  const previewMaxWidth = isLandscape ? "297mm" : "210mm";
+  const orientationLabel = isLandscape ? "A4 Landscape (297 × 210 mm)" : "A4 Portrait (210 × 297 mm)";
+
   const groups = [];
   if (layoutMode === "per_unit") {
     const map = new Map();
     for (const s of items) {
-      const key = `${s.sectorId || ""}::${s.unitId || s.unitName || "Unassigned"}`;
+      const sectorKey = String(s.sectorId || s.sectorName || "").trim().toLowerCase();
+      const unitKey = String(s.unitId || s.unitName || "Unassigned").trim().toLowerCase();
+      const key = `${sectorKey}::${unitKey}`;
       if (!map.has(key)) {
         map.set(key, {
+          unitName: s.unitName || "Unassigned Unit",
+          sectorName: s.sectorName || "—",
           title: s.unitName || "Unassigned Unit",
-          subtitle: `${divisionName} · Sector: ${s.sectorName || "—"}`,
           showUnitCol: false,
           rows: [],
         });
@@ -151,11 +159,12 @@ export function openSignatureSheetPrintWindow({
   } else if (layoutMode === "per_sector") {
     const map = new Map();
     for (const s of items) {
-      const key = s.sectorId || s.sectorName || "Unassigned";
+      const key = String(s.sectorId || s.sectorName || "Unassigned").trim().toLowerCase();
       if (!map.has(key)) {
         map.set(key, {
+          unitName: "All Units",
+          sectorName: s.sectorName || "Unassigned",
           title: `Sector: ${s.sectorName || "Unassigned"}`,
-          subtitle: `${divisionName} · All Units Combined`,
           showUnitCol: true,
           rows: [],
         });
@@ -165,8 +174,9 @@ export function openSignatureSheetPrintWindow({
     groups.push(...map.values());
   } else {
     groups.push({
+      unitName: "All Units",
+      sectorName: "All Selected Sectors",
       title: "Consolidated Participant List",
-      subtitle: `${divisionName} · All Selected Sectors & Units`,
       showUnitCol: true,
       rows: items,
     });
@@ -181,6 +191,7 @@ export function openSignatureSheetPrintWindow({
 
   const sectionsHtml = groups
     .map((grp, gIdx) => {
+      const colCount = grp.showUnitCol ? 6 : 5;
       const rowsHtml = grp.rows
         .map((s, idx) => {
           const classOrMobile = [s.classFilterValue, s.mobileNumber].filter(Boolean).join(" · ") || "—";
@@ -199,27 +210,38 @@ export function openSignatureSheetPrintWindow({
 
       return `
         <section class="sheet-page ${gIdx > 0 ? "page-break" : ""}">
-          <header class="sheet-header">
-            <div class="sheet-brand">
-              ${effectiveLogo ? `<img src="${esc(effectiveLogo)}" alt="Logo" class="sheet-logo" />` : ""}
-              <div>
-                <div class="sheet-program">${esc(form.title)}</div>
-                <div class="sheet-meta">${esc(grp.subtitle)}</div>
-              </div>
-            </div>
-            <div class="sheet-right">
-              <div class="sheet-group-title">${esc(grp.title)}</div>
-              <div class="sheet-count">Participants: <strong>${grp.rows.length}</strong> · Date: ${esc(printedDate)}</div>
-            </div>
-          </header>
-
           <table class="sig-table">
+            <colgroup>
+              <col class="col-sl" />
+              <col class="col-reg" />
+              <col class="col-name" />
+              <col class="col-info" />
+              ${grp.showUnitCol ? `<col class="col-unit" />` : ""}
+              <col class="col-sig" />
+            </colgroup>
             <thead>
-              <tr>
-                <th class="col-sl">Sl. No.</th>
-                <th class="col-reg">Reg. ID</th>
+              <tr class="sheet-header-row">
+                <th colspan="${colCount}" class="sheet-header-cell">
+                  <div class="sheet-header">
+                    <div class="sheet-brand">
+                      ${effectiveLogo ? `<img src="${esc(effectiveLogo)}" alt="Logo" class="sheet-logo" />` : ""}
+                      <div>
+                        <div class="sheet-program">${esc(form.title)}</div>
+                        <div class="sheet-meta">${esc(divisionName)} · Sector: <strong>${esc(grp.sectorName)}</strong></div>
+                      </div>
+                    </div>
+                    <div class="sheet-right">
+                      <div class="sheet-group-title">${esc(grp.title)}</div>
+                      <div class="sheet-count">Total Participants: <strong>${grp.rows.length}</strong> · Date: ${esc(printedDate)}</div>
+                    </div>
+                  </div>
+                </th>
+              </tr>
+              <tr class="sig-col-headers">
+                <th class="col-sl">Sl.</th>
+                <th class="col-reg">Registration ID</th>
                 <th class="col-name">Participant Name</th>
-                <th class="col-info">Class / Mobile</th>
+                <th class="col-info">Class / Mobile Number</th>
                 ${grp.showUnitCol ? `<th class="col-unit">Unit</th>` : ""}
                 <th class="col-sig">Signature</th>
               </tr>
@@ -228,7 +250,7 @@ export function openSignatureSheetPrintWindow({
           </table>
 
           <footer class="sheet-footer">
-            <span>${esc(divisionName)} — Attendance &amp; Signature Sheet</span>
+            <span>${esc(divisionName)} — ${esc(grp.title)} — Attendance &amp; Signature Sheet</span>
             <span>Sheet ${gIdx + 1} of ${groups.length}</span>
           </footer>
         </section>
@@ -236,18 +258,13 @@ export function openSignatureSheetPrintWindow({
     })
     .join("");
 
-  const win = window.open("", "_blank");
-  if (!win) {
-    throw new Error("Pop-up blocked. Please allow pop-ups to open the print-ready signature sheet.");
-  }
-
-  win.document.write(`<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${esc(form.title)} — Attendance & Signature Sheet</title>
+  <title>${esc(form.title)} — Attendance &amp; Signature Sheet</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm 12mm 14mm; }
+    @page { size: ${pageSizeCss}; margin: 10mm 10mm 12mm; }
     * { box-sizing: border-box; }
     body {
       font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
@@ -255,18 +272,35 @@ export function openSignatureSheetPrintWindow({
       margin: 0;
       padding: 16px;
       background: #f3f4f6;
-      font-size: 12px;
+      font-size: 11.5px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     .print-toolbar {
-      max-width: 210mm;
+      max-width: ${previewMaxWidth};
       margin: 0 auto 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       background: #ffffff;
       border: 1px solid #e5e7eb;
       border-radius: 8px;
       padding: 10px 14px;
+    }
+    .print-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .orientation-badge {
+      background: #ede9fe;
+      color: #5b21b6;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
     }
     .print-btn {
       background: #7c3aed;
@@ -276,14 +310,32 @@ export function openSignatureSheetPrintWindow({
       padding: 8px 16px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
     }
     .sheet-page {
-      max-width: 210mm;
+      max-width: ${previewMaxWidth};
       margin: 0 auto 20px;
       background: #ffffff;
-      padding: 16px 18px;
+      padding: 14px 16px;
       border: 1px solid #e5e7eb;
       border-radius: 6px;
+    }
+    .sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    .sig-table thead {
+      display: table-header-group;
+    }
+    .sheet-header-cell {
+      background: #ffffff !important;
+      border: none !important;
+      padding: 0 0 8px 0 !important;
+      text-align: left !important;
+      text-transform: none !important;
+      letter-spacing: normal !important;
+      font-weight: normal !important;
     }
     .sheet-header {
       display: flex;
@@ -291,27 +343,27 @@ export function openSignatureSheetPrintWindow({
       align-items: center;
       gap: 12px;
       border-bottom: 2px solid #1e293b;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
+      padding-bottom: 8px;
     }
     .sheet-brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
     .sheet-logo {
-      max-height: 48px;
-      max-width: 110px;
+      max-height: 44px;
+      max-width: 105px;
       object-fit: contain;
     }
     .sheet-program {
-      font-size: 17px;
+      font-size: 16px;
       font-weight: 700;
       color: #111827;
+      line-height: 1.2;
     }
     .sheet-meta {
       font-size: 11px;
-      color: #4b5563;
+      color: #374151;
       margin-top: 2px;
     }
     .sheet-right {
@@ -324,57 +376,53 @@ export function openSignatureSheetPrintWindow({
     }
     .sheet-count {
       font-size: 11px;
-      color: #4b5563;
+      color: #374151;
       margin-top: 2px;
     }
-    .sig-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    .sig-table thead {
-      display: table-header-group;
-    }
-    .sig-table th {
-      background: #f8fafc;
-      color: #1e293b;
-      font-size: 11px;
+    .sig-col-headers th {
+      background: #f1f5f9;
+      color: #0f172a;
+      font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.03em;
-      border: 1px solid #cbd5e1;
-      padding: 8px 6px;
+      border: 1px solid #334155;
+      padding: 7px 6px;
       text-align: left;
     }
-    .sig-table td {
-      border: 1px solid #cbd5e1;
+    .sig-table tbody td {
+      border: 1px solid #334155;
       padding: 6px;
-      height: 40px;
+      height: 36px;
       vertical-align: middle;
+      word-wrap: break-word;
+      overflow-wrap: anywhere;
     }
-    .sig-table tr {
+    .sig-table tbody tr {
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .col-sl { width: 42px; text-align: center !important; }
-    .col-reg { width: 108px; font-family: monospace; font-size: 11px; }
+    .col-sl { width: 11mm; text-align: center !important; }
+    .col-reg { width: ${isLandscape ? "38mm" : "32mm"}; font-family: monospace; font-size: 10.5px; }
     .col-name { font-weight: 600; }
-    .col-info { width: 130px; font-size: 11px; color: #374151; }
-    .col-unit { width: 115px; font-size: 11px; }
-    .col-sig { width: 145px; }
+    .col-info { width: ${isLandscape ? "48mm" : "36mm"}; font-size: 10.5px; color: #1f2937; }
+    .col-unit { width: ${isLandscape ? "36mm" : "28mm"}; font-size: 10.5px; }
+    .col-sig { width: ${isLandscape ? "64mm" : "46mm"}; }
     .sheet-footer {
       display: flex;
       justify-content: space-between;
       font-size: 10px;
-      color: #6b7280;
-      margin-top: 10px;
-      padding-top: 6px;
-      border-top: 1px solid #e5e7eb;
+      color: #4b5563;
+      margin-top: 8px;
+      padding-top: 5px;
+      border-top: 1px solid #cbd5e1;
     }
     @media print {
       body { background: #fff; padding: 0; }
       .print-toolbar { display: none; }
       .sheet-page {
         max-width: none;
+        width: 100%;
         margin: 0;
         padding: 0;
         border: none;
@@ -389,11 +437,126 @@ export function openSignatureSheetPrintWindow({
 </head>
 <body>
   <div class="print-toolbar">
-    <span style="font-weight:600;">Print Preview (${groups.length} Sheet${groups.length === 1 ? "" : "s"} · ${items.length} Participants)</span>
+    <div class="print-meta">
+      <span style="font-weight:600;">Print Preview (${groups.length} Sheet${groups.length === 1 ? "" : "s"} · ${items.length} Participants)</span>
+      <span class="orientation-badge">${orientationLabel}</span>
+    </div>
     <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
   </div>
   ${sectionsHtml}
 </body>
-</html>`);
+</html>`;
+}
+
+/**
+ * Generates a print-ready A4 Attendance & Signature Sheet in a new window.
+ */
+export function openSignatureSheetPrintWindow(options) {
+  const html = buildSignatureSheetHtml(options);
+  const win = window.open("", "_blank");
+  if (!win) {
+    throw new Error("Pop-up blocked. Please allow pop-ups to open the print-ready signature sheet.");
+  }
+  win.document.write(html);
   win.document.close();
+}
+
+/**
+ * Deduplicates submissions by id or registrationNumber to prevent duplicate participants.
+ */
+function deduplicateSubmissions(items = []) {
+  const seen = new Set();
+  const result = [];
+  for (const s of items) {
+    const key = s.id || s.registrationNumber || `${s.applicantName || ""}::${s.unitId || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(s);
+  }
+  return result;
+}
+
+/**
+ * Formats a WhatsApp-ready participant report (Unit-wise or Complete Sector).
+ * Excludes private fields (mobile numbers, emails) and calculates totals from actual records.
+ */
+export function buildWhatsAppReportMessage({
+  formTitle = "BIENNALE",
+  divisionName = "BADIADKA Division",
+  reportType = "unit",
+  sectorName = "",
+  unitName = "",
+  items = [],
+}) {
+  const uniqueItems = deduplicateSubmissions(items);
+  if (uniqueItems.length === 0) {
+    throw new Error("No registered participants found for the selected criteria.");
+  }
+
+  const formatLine = (s, idx) => {
+    const name = (s.applicantName || "Unnamed Participant").trim();
+    const regId = (s.registrationNumber || s.id || "").trim();
+    const cls = (s.classFilterValue || "").trim();
+    const base = regId ? `${idx + 1}. ${name} – ${regId}` : `${idx + 1}. ${name}`;
+    return cls ? `${base} (${cls})` : base;
+  };
+
+  const upperTitle = (formTitle || "BIENNALE").trim().toUpperCase();
+
+  if (reportType === "sector") {
+    const unitMap = new Map();
+    for (const s of uniqueItems) {
+      const uName = (s.unitName || "Unassigned Unit").trim();
+      const uKey = (s.unitId || uName).trim().toLowerCase();
+      if (!unitMap.has(uKey)) {
+        unitMap.set(uKey, { name: uName, rows: [] });
+      }
+      unitMap.get(uKey).rows.push(s);
+    }
+
+    const unitBlocks = Array.from(unitMap.values()).map((grp) => {
+      const lines = grp.rows.map((s, idx) => formatLine(s, idx)).join("\n");
+      return `*UNIT: ${grp.name}*\nTotal Participants: ${grp.rows.length}\n\n${lines}`;
+    });
+
+    return [
+      `*${upperTitle} – SECTOR PARTICIPANT REPORT*`,
+      "",
+      `*${divisionName}*`,
+      "",
+      `Registration Form: ${formTitle}`,
+      `Sector: ${sectorName || uniqueItems[0]?.sectorName || "—"}`,
+      "",
+      unitBlocks.join("\n\n"),
+      "",
+      "*SECTOR SUMMARY*",
+      "",
+      `Total Units: ${unitMap.size}`,
+      `Total Participants: ${uniqueItems.length}`,
+    ].join("\n");
+  }
+
+  // Default: Unit-wise Participant Report
+  const lines = uniqueItems.map((s, idx) => formatLine(s, idx)).join("\n");
+  const resolvedSector = sectorName || uniqueItems[0]?.sectorName || "—";
+  const resolvedUnit = unitName || uniqueItems[0]?.unitName || "—";
+
+  return [
+    `*${upperTitle} – PARTICIPANT REPORT*`,
+    "",
+    `*${divisionName}*`,
+    "",
+    `Registration Form: ${formTitle}`,
+    "",
+    `Sector: ${resolvedSector}`,
+    `Unit: ${resolvedUnit}`,
+    "",
+    `Total Participants: ${uniqueItems.length}`,
+    "",
+    "*Participant Details*",
+    "",
+    lines,
+    "",
+    `*Total Registered: ${uniqueItems.length}*`,
+  ].join("\n");
 }
