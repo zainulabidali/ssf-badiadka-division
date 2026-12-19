@@ -1,0 +1,15 @@
+.git/
+.gitignore
+.firebase/
+.vscode/
+node_modules/
+functions/node_modules/
+tests/
+server.js
+package.json
+package-lock.json
+README.md
+*.md
+*.log
+*.env
+serviceAccountKey*.json

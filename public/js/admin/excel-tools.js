@@ -201,7 +201,7 @@ export async function renderExcelTools(container) {
 
         openSignatureSheetPrintWindow({
           form,
-          divisionName: division.name || "Badiyadukka Division",
+          divisionName: division.name || "BADIADKA Division",
           logoUrl: customLogoDataUrl || form.logoUrl || division.logoUrl || "",
           items,
           layoutMode: document.getElementById("sig-layout-mode").value,

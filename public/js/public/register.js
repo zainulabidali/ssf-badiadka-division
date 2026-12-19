@@ -118,7 +118,7 @@ async function init() {
 function renderMessage(title, text) {
   appEl.innerHTML = `
     <div class="card public-header p-4 text-center">
-      <div class="small text-uppercase fw-semibold text-brand mb-1">Badiyadukka Division</div>
+      <div class="small text-uppercase fw-semibold text-brand mb-1">BADIADKA Division</div>
       <h1 class="h4 classic-heading fw-bold mb-2">${esc(title)}</h1>
       <p class="text-muted mb-0">${esc(text)}</p>
     </div>

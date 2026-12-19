@@ -37,13 +37,18 @@ export async function getDivisionInfo() {
     const ref = doc(db, "organizations", DIVISION_ID);
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      const data = { id: snap.id, ...snap.data() };
+      const raw = snap.data();
+      const normalizedName =
+        !raw.name || /badiyadukka|badiyadka/i.test(raw.name)
+          ? "BADIADKA Division"
+          : raw.name;
+      const data = { id: snap.id, ...raw, name: normalizedName };
       setCached("division_info", data);
       return data;
     }
     const fallback = {
       id: DIVISION_ID,
-      name: "Badiyadukka Division",
+      name: "BADIADKA Division",
       logoUrl: "",
       active: true,
     };
@@ -57,7 +62,7 @@ export async function ensureDivisionExists() {
   const snap = await getDoc(ref);
   if (!snap.exists()) {
     await setDoc(ref, {
-      name: "Badiyadukka Division",
+      name: "BADIADKA Division",
       active: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

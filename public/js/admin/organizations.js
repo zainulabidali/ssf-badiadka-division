@@ -31,7 +31,7 @@ export async function renderOrganizations(container, params = {}) {
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
           <div>
             <h1 class="h4 fw-bold mb-1">Organization Management</h1>
-            <p class="text-muted small mb-0">Badiyadukka Division — Sectors &amp; Units</p>
+            <p class="text-muted small mb-0">BADIADKA Division — Sectors &amp; Units</p>
           </div>
           <div class="d-flex gap-2">
             <button class="btn btn-primary btn-sm" id="btn-add-sector">+ Add Sector</button>

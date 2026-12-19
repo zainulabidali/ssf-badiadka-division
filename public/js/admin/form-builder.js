@@ -1172,7 +1172,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
                   : ""
               }
               <div>
-                <span class="badge rounded-pill mb-2" style="background-color: var(--primary-purple-soft); color: var(--primary-purple); font-size: 0.72rem; letter-spacing: 0.06em;">BADIYADUKKA DIVISION</span>
+                <span class="badge rounded-pill mb-2" style="background-color: var(--primary-purple-soft); color: var(--primary-purple); font-size: 0.72rem; letter-spacing: 0.06em;">BADIADKA DIVISION</span>
               </div>
               <h4 class="fw-bold mb-1">${esc(state.title || "Untitled Registration")}</h4>
               ${state.instructions ? `<p class="small text-muted mb-0 mt-1">${esc(state.instructions)}</p>` : ""}

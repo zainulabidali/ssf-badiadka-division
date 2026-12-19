@@ -37,7 +37,7 @@ export async function renderDashboard(container, navigate) {
       <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
           <h1 class="h4 fw-bold mb-1">Dashboard Overview</h1>
-          <p class="text-muted small mb-0">Badiyadukka Division — Live Organizational Statistics</p>
+          <p class="text-muted small mb-0">BADIADKA Division — Live Organizational Statistics</p>
         </div>
         <button class="btn btn-sm btn-outline-secondary" id="dash-refresh-btn">Refresh Data</button>
       </div>

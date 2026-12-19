@@ -123,7 +123,7 @@ export async function exportRegistrationsServer({
  */
 export function openSignatureSheetPrintWindow({
   form,
-  divisionName = "Badiyadukka Division",
+  divisionName = "BADIADKA Division",
   logoUrl = "",
   items = [],
   layoutMode = "per_unit",
