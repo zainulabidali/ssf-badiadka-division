@@ -29,8 +29,11 @@ import {
   auditAction,
 } from "../core/db.js";
 
-const SECTORS_CACHE_KEY = "sectors_all";
-const UNITS_CACHE_KEY = "units_all";
+const ORG_CACHE_TTL_MS = 2 * 60 * 1000;
+
+function orgScopeKey(prefix) {
+  return `${prefix}_${getActiveDivisionId()}`;
+}
 
 export async function getDivisionInfo() {
   const activeDivId = getActiveDivisionId();
@@ -80,63 +83,33 @@ export async function ensureDivisionExists() {
 }
 
 export async function getAllSectors(forceRefresh = false, fullResync = false) {
-  if (fullResync) {
-    clearLocalCollection("sectors");
+  const activeDivId = getActiveDivisionId();
+  const cacheKey = orgScopeKey("sectors");
+  // Purge any legacy persistent localStorage snapshot that could serve stale counts
+  clearLocalCollection("sectors");
+
+  if (forceRefresh || fullResync) {
     invalidateCache("sectors");
-  }
-  if (!forceRefresh && !fullResync) {
-    const cached = getCached(SECTORS_CACHE_KEY);
+  } else {
+    const cached = getCached(cacheKey);
     if (cached) return cached;
   }
 
-  return dedupedRead(SECTORS_CACHE_KEY, async () => {
-    const local = getLocalCollection("sectors");
-    let list;
-    const syncTime = Date.now();
-
-    if (local && local.lastSyncedAt > 0 && !fullResync) {
-      if (!forceRefresh) {
-        // Cache-first: return immediately
-        setCached(SECTORS_CACHE_KEY, local.items);
-        return local.items;
-      }
-      // Delta sync: fetch only updated/new sectors
-      const isDivScoped = getActiveAdminRole() === "division_admin";
-      const qDelta = isDivScoped
-        ? query(
-            collection(db, "sectors"),
-            where("divisionId", "==", getActiveDivisionId()),
-            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-          )
-        : query(
-            collection(db, "sectors"),
-            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-          );
-      const snap = await getDocs(qDelta);
-      const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list = mergeLocalCollectionDelta("sectors", delta, syncTime).sort((a, b) =>
-        (a.name || "").localeCompare(b.name || "")
-      );
-    } else {
-      const isDivScoped = getActiveAdminRole() === "division_admin";
-      const q = isDivScoped
-        ? query(collection(db, "sectors"), where("divisionId", "==", getActiveDivisionId()))
-        : query(collection(db, "sectors"), orderBy("name", "asc"));
-      const snap = await getDocs(q);
-      list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-      setLocalCollection("sectors", list, syncTime);
-    }
-
-    setCached(SECTORS_CACHE_KEY, list);
+  return dedupedRead(cacheKey, async () => {
+    const q = query(collection(db, "sectors"), where("divisionId", "==", activeDivId));
+    const snap = await getDocs(q);
+    const list = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    setCached(cacheKey, list, ORG_CACHE_TTL_MS);
     return list;
   });
 }
 
 export async function getActiveSectors(forceRefresh = false) {
+  const cacheKey = orgScopeKey("sectors");
   if (!forceRefresh) {
-    const allCached = getCached(SECTORS_CACHE_KEY);
+    const allCached = getCached(cacheKey);
     if (allCached) {
       return allCached.filter((s) => s.active !== false);
     }
@@ -151,61 +124,31 @@ export async function getActiveSectors(forceRefresh = false) {
     );
     const snap = await getDocs(q);
     const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    setCached("sectors_active", list);
+    setCached("sectors_active", list, ORG_CACHE_TTL_MS);
     return list;
   });
 }
 
 export async function getAllUnits(forceRefresh = false, fullResync = false) {
-  if (fullResync) {
-    clearLocalCollection("units");
+  const activeDivId = getActiveDivisionId();
+  const cacheKey = orgScopeKey("units");
+  // Purge any legacy persistent localStorage snapshot that could serve stale counts
+  clearLocalCollection("units");
+
+  if (forceRefresh || fullResync) {
     invalidateCache("units");
-  }
-  if (!forceRefresh && !fullResync) {
-    const cached = getCached(UNITS_CACHE_KEY);
+  } else {
+    const cached = getCached(cacheKey);
     if (cached) return cached;
   }
 
-  return dedupedRead(UNITS_CACHE_KEY, async () => {
-    const local = getLocalCollection("units");
-    let list;
-    const syncTime = Date.now();
-
-    if (local && local.lastSyncedAt > 0 && !fullResync) {
-      if (!forceRefresh) {
-        setCached(UNITS_CACHE_KEY, local.items);
-        return local.items;
-      }
-      // Delta sync: fetch only updated/new units
-      const isDivScoped = getActiveAdminRole() === "division_admin";
-      const qDelta = isDivScoped
-        ? query(
-            collection(db, "units"),
-            where("divisionId", "==", getActiveDivisionId()),
-            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-          )
-        : query(
-            collection(db, "units"),
-            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-          );
-      const snap = await getDocs(qDelta);
-      const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list = mergeLocalCollectionDelta("units", delta, syncTime).sort((a, b) =>
-        (a.name || "").localeCompare(b.name || "")
-      );
-    } else {
-      const isDivScoped = getActiveAdminRole() === "division_admin";
-      const q = isDivScoped
-        ? query(collection(db, "units"), where("divisionId", "==", getActiveDivisionId()))
-        : query(collection(db, "units"), orderBy("name", "asc"));
-      const snap = await getDocs(q);
-      list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-      setLocalCollection("units", list, syncTime);
-    }
-
-    setCached(UNITS_CACHE_KEY, list);
+  return dedupedRead(cacheKey, async () => {
+    const q = query(collection(db, "units"), where("divisionId", "==", activeDivId));
+    const snap = await getDocs(q);
+    const list = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    setCached(cacheKey, list, ORG_CACHE_TTL_MS);
     return list;
   });
 }
