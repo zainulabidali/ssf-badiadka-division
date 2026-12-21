@@ -179,21 +179,11 @@ function renderForm({
   const allFields = sections.flatMap((s) => s.fields || []);
 
   const logoSrc = form.logoUrl || division.logoUrl || "";
+  const orgPosition = form.organizationPosition === "bottom" ? "bottom" : "top";
 
-  appEl.innerHTML = `
-    <div class="card public-card public-header p-4 mb-3">
-      ${logoSrc ? `<img src="${esc(logoSrc)}" alt="${esc(form.title)}" class="public-logo" />` : ""}
-      <div>
-        <span class="public-division-badge">${esc(division.name)}</span>
-      </div>
-      <h1 class="public-title">${esc(form.title)}</h1>
-      ${form.instructions ? `<p class="text-muted small mb-0 mt-2 mx-auto" style="max-width: 560px;">${esc(form.instructions)}</p>` : ""}
-    </div>
-
-    <form id="public-reg-form" class="card public-card p-3 p-md-4" novalidate>
-      <div id="pub-error-box" class="alert alert-danger d-none" role="alert"></div>
-
-      <h2 class="h6 public-section-header mt-0">Organization Selection</h2>
+  const orgSectionHtml = `
+    <div id="pub-org-section" class="${orgPosition === "bottom" ? "pub-section-block" : ""}">
+      <h2 class="h6 public-section-header ${orgPosition === "top" ? "mt-0" : ""}">Organization Selection</h2>
       ${
         isUnitMode
           ? `
@@ -234,20 +224,39 @@ function renderForm({
         </div>
       `
       }
+    </div>
+  `;
 
-      <div id="pub-dynamic-sections">
-        ${sections
-          .map(
-            (sec) => `
-          <div class="pub-section-block">
-            <h2 class="h6 public-section-header">${esc(sec.title)}</h2>
-            ${sec.description ? `<p class="small text-muted mb-3">${esc(sec.description)}</p>` : ""}
-            ${(sec.fields || []).filter((f) => f.visible !== false).map(renderFieldHtml).join("")}
-          </div>
-        `
-          )
-          .join("")}
+  const dynamicSectionsHtml = `
+    <div id="pub-dynamic-sections">
+      ${sections
+        .map(
+          (sec, idx) => `
+        <div class="pub-section-block">
+          <h2 class="h6 public-section-header ${orgPosition === "bottom" && idx === 0 ? "mt-0" : ""}">${esc(sec.title)}</h2>
+          ${sec.description ? `<p class="small text-muted mb-3">${esc(sec.description)}</p>` : ""}
+          ${(sec.fields || []).filter((f) => f.visible !== false).map(renderFieldHtml).join("")}
+        </div>
+      `
+        )
+        .join("")}
+    </div>
+  `;
+
+  appEl.innerHTML = `
+    <div class="card public-card public-header p-4 mb-3">
+      ${logoSrc ? `<img src="${esc(logoSrc)}" alt="${esc(form.title)}" class="public-logo" />` : ""}
+      <div>
+        <span class="public-division-badge">${esc(division.name)}</span>
       </div>
+      <h1 class="public-title">${esc(form.title)}</h1>
+      ${form.instructions ? `<p class="text-muted small mb-0 mt-2 mx-auto" style="max-width: 560px;">${esc(form.instructions)}</p>` : ""}
+    </div>
+
+    <form id="public-reg-form" class="card public-card p-3 p-md-4" novalidate>
+      <div id="pub-error-box" class="alert alert-danger d-none" role="alert"></div>
+
+      ${orgPosition === "bottom" ? dynamicSectionsHtml + orgSectionHtml : orgSectionHtml + dynamicSectionsHtml}
 
       <div class="d-grid mt-4">
         <button type="submit" class="btn btn-primary public-submit-btn" id="pub-submit-btn">

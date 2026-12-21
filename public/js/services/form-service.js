@@ -3,7 +3,8 @@ import {
   uploadBytes,
   getDownloadURL,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
-import { storage } from "../config/firebase-config.js";
+import { storage, DIVISION_ID } from "../config/firebase-config.js";
+import { getActiveAdminRole, getActiveDivisionId } from "../core/auth.js";
 import {
   getCached,
   setCached,
@@ -168,13 +169,23 @@ export async function listRegistrationForms(maxItems = 50, forceRefresh = false,
         (a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
       );
     } else {
-      const q = query(
-        collection(db, "registrationForms"),
-        orderBy("createdAt", "desc"),
-        limit(maxItems)
-      );
+      const isOtherDivAdmin =
+        getActiveAdminRole() === "division_admin" && getActiveDivisionId() !== DIVISION_ID;
+      const q = isOtherDivAdmin
+        ? query(
+            collection(db, "registrationForms"),
+            where("divisionId", "==", getActiveDivisionId()),
+            limit(maxItems)
+          )
+        : query(
+            collection(db, "registrationForms"),
+            orderBy("createdAt", "desc"),
+            limit(maxItems)
+          );
       const snap = await getDocs(q);
-      list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
       setLocalCollection("registrationForms", list, syncTime);
     }
 
@@ -256,6 +267,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
   await assertUniqueSlug(slug, formData.id || null);
 
   const scopeType = formData.scopeType || "all_sectors";
+  const organizationPosition = formData.organizationPosition === "bottom" ? "bottom" : "top";
   const allowedSectorIds = scopeType === "selected_sectors" ? formData.allowedSectorIds || [] : [];
   const allowedUnitIds = scopeType === "selected_units" ? formData.allowedUnitIds || [] : [];
 
@@ -285,11 +297,13 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     const docPayload = {
       title,
       slug,
+      divisionId: formData.divisionId || getActiveDivisionId(),
       instructions: String(formData.instructions || "").trim(),
       logoUrl: String(formData.logoUrl || "").trim(),
       logoPath: String(formData.logoPath || "").trim(),
       status,
       scopeType,
+      organizationPosition,
       allowedSectorIds,
       allowedUnitIds,
       fields,
@@ -311,6 +325,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         logoUrl: docPayload.logoUrl,
         logoPath: docPayload.logoPath,
         scopeType,
+        organizationPosition,
         fields,
         ...(sections ? { sections } : {}),
         publishedAt: serverTimestamp(),
@@ -347,6 +362,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     logoPath: String(formData.logoPath || "").trim(),
     status: nextStatus,
     scopeType,
+    organizationPosition,
     allowedSectorIds,
     allowedUnitIds,
     fields,
@@ -364,6 +380,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       logoUrl: String(formData.logoUrl || "").trim(),
       logoPath: String(formData.logoPath || "").trim(),
       scopeType,
+      organizationPosition,
       fields,
       ...(sections ? { sections } : {}),
       publishedAt: serverTimestamp(),
@@ -387,6 +404,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         logoPath: String(formData.logoPath || "").trim(),
         status: nextStatus,
         scopeType,
+        organizationPosition,
         allowedSectorIds,
         allowedUnitIds,
         fields,
@@ -438,6 +456,7 @@ export async function duplicateRegistrationForm(formId, userUid = "") {
     logoPath: source.logoPath || "",
     status: "draft",
     scopeType: source.scopeType || "all_sectors",
+    organizationPosition: source.organizationPosition === "bottom" ? "bottom" : "top",
     allowedSectorIds: source.allowedSectorIds || [],
     allowedUnitIds: source.allowedUnitIds || [],
     fields: source.fields || [],

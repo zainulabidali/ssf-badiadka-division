@@ -116,7 +116,9 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isAuthenticated()
         && (
-          ('role' in request.auth.token && request.auth.token.role == 'super_admin')
+          ('role' in request.auth.token
+            && request.auth.token.role == 'super_admin'
+            && request.auth.token.get('active', true) == true)
           || hasActiveAdminRole(['super_admin'])
         );
     }
@@ -124,9 +126,29 @@ service cloud.firestore {
     function isDivisionAdmin() {
       return isAuthenticated()
         && (
-          ('role' in request.auth.token && request.auth.token.role in ['super_admin', 'division_admin'])
+          ('role' in request.auth.token
+            && request.auth.token.role in ['super_admin', 'division_admin']
+            && request.auth.token.get('active', true) == true)
           || hasActiveAdminRole(['super_admin', 'division_admin'])
         );
+    }
+
+    function isDivisionAdminFor(divisionId) {
+      let adminPath = /databases/$(database)/documents/adminUsers/$(request.auth.uid);
+      return isSuperAdmin()
+        || (isAuthenticated()
+          && divisionId is string
+          && divisionId.size() > 0
+          && exists(adminPath)
+          && get(adminPath).data.get('active', false) == true
+          && get(adminPath).data.get('role', '') == 'division_admin'
+          && get(adminPath).data.get('divisionId', '') == divisionId);
+    }
+
+    function isFormDivisionAdmin(formId) {
+      return isDivisionAdminFor(
+        get(/databases/$(database)/documents/registrationForms/$(formId)).data.get('divisionId', 'badiyadukka')
+      );
     }
 
     // Future RBAC helpers for sector_admin and unit_admin roles:
@@ -339,6 +361,7 @@ service cloud.firestore {
         && data.active is bool
         && isValidOptionalString('name', 1, 120)
         && isValidOptionalString('displayName', 1, 120)
+        && isValidOptionalString('divisionId', 1, 128)
         && isValidOptionalString('sectorId', 1, 128)
         && isValidOptionalString('unitId', 1, 128)
         && isValidOptionalTimestamp('createdAt')
@@ -353,9 +376,9 @@ service cloud.firestore {
 
     // Organizations (Division record)
     match /organizations/{divisionId} {
-      allow get, list: if resource.data.active == true || isDivisionAdmin();
-      allow create: if isDivisionAdmin() && isValidOrganization(request.resource.data);
-      allow update: if isDivisionAdmin()
+      allow get, list: if resource.data.active == true || isDivisionAdminFor(divisionId);
+      allow create: if isSuperAdmin() && isValidOrganization(request.resource.data);
+      allow update: if isDivisionAdminFor(divisionId)
         && isValidOrganization(request.resource.data)
         && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
       allow delete: if false;
@@ -363,9 +386,9 @@ service cloud.firestore {
 
     // Sectors
     match /sectors/{sectorId} {
-      allow get, list: if resource.data.active == true || isDivisionAdmin();
-      allow create: if isDivisionAdmin() && isValidSector(request.resource.data);
-      allow update: if isDivisionAdmin()
+      allow get, list: if resource.data.active == true || isDivisionAdminFor(resource.data.divisionId);
+      allow create: if isDivisionAdminFor(request.resource.data.divisionId) && isValidSector(request.resource.data);
+      allow update: if isDivisionAdminFor(resource.data.divisionId)
         && isValidSector(request.resource.data)
         && areImmutableFieldsUnchanged(['divisionId', 'createdAt', 'createdBy']);
       allow delete: if isSuperAdmin();
@@ -373,9 +396,9 @@ service cloud.firestore {
 
     // Units
     match /units/{unitId} {
-      allow get, list: if resource.data.active == true || isDivisionAdmin();
-      allow create: if isDivisionAdmin() && isValidUnit(request.resource.data);
-      allow update: if isDivisionAdmin()
+      allow get, list: if resource.data.active == true || isDivisionAdminFor(resource.data.divisionId);
+      allow create: if isDivisionAdminFor(request.resource.data.divisionId) && isValidUnit(request.resource.data);
+      allow update: if isDivisionAdminFor(resource.data.divisionId)
         && isValidUnit(request.resource.data)
         && areImmutableFieldsUnchanged(['divisionId', 'createdAt', 'createdBy']);
       allow delete: if isSuperAdmin();
@@ -383,9 +406,11 @@ service cloud.firestore {
 
     // Registration Forms
     match /registrationForms/{formId} {
-      allow get, list: if resource.data.status in ['published', 'closed'] || isDivisionAdmin();
-      allow create: if isDivisionAdmin() && isValidRegistrationForm(request.resource.data);
-      allow update: if isDivisionAdmin()
+      allow get, list: if resource.data.status in ['published', 'closed']
+        || isDivisionAdminFor(resource.data.get('divisionId', 'badiyadukka'));
+      allow create: if isDivisionAdminFor(request.resource.data.get('divisionId', 'badiyadukka'))
+        && isValidRegistrationForm(request.resource.data);
+      allow update: if isDivisionAdminFor(resource.data.get('divisionId', 'badiyadukka'))
         && isValidRegistrationForm(request.resource.data)
         && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
       allow delete: if isSuperAdmin();
@@ -393,8 +418,8 @@ service cloud.firestore {
       // Immutable form version snapshots
       match /versions/{versionId} {
         allow get, list: if get(/databases/$(database)/documents/registrationForms/$(formId)).data.status in ['published', 'closed']
-          || isDivisionAdmin();
-        allow create: if isDivisionAdmin() && isValidFormVersion(request.resource.data);
+          || isFormDivisionAdmin(formId);
+        allow create: if isFormDivisionAdmin(formId) && isValidFormVersion(request.resource.data);
         allow update, delete: if false;
       }
 
@@ -414,24 +439,24 @@ service cloud.firestore {
             && (formDoc.scopeType != 'selected_units' || request.resource.data.unitId in formDoc.get('allowedUnitIds', []));
         }
 
-        allow get, list: if isDivisionAdmin();
-        allow create: if (isDivisionAdmin() && isValidSubmission(request.resource.data))
+        allow get, list: if isFormDivisionAdmin(formId);
+        allow create: if (isFormDivisionAdmin(formId) && isValidSubmission(request.resource.data))
           || isAllowedPublicSubmission();
-        allow update: if isDivisionAdmin()
+        allow update: if isFormDivisionAdmin(formId)
           && isValidSubmission(request.resource.data)
           && areImmutableFieldsUnchanged(['submittedAt', 'createdAt', 'createdBy']);
-        allow delete: if isDivisionAdmin();
+        allow delete: if isFormDivisionAdmin(formId);
       }
 
       // Distributed counter shards (Cloud Functions Admin SDK writes only)
       match /shards/{shardId} {
-        allow get, list: if isDivisionAdmin();
+        allow get, list: if isFormDivisionAdmin(formId);
         allow write: if false;
       }
 
       // Precomputed form aggregates (Cloud Functions Admin SDK writes only)
       match /aggregates/{aggregateId} {
-        allow get, list: if isDivisionAdmin();
+        allow get, list: if isFormDivisionAdmin(formId);
         allow write: if false;
       }
     }
@@ -443,8 +468,8 @@ service cloud.firestore {
 
     // Admin users metadata
     match /adminUsers/{userId} {
-      allow get: if isOwner(userId) || isDivisionAdmin();
-      allow list: if isDivisionAdmin();
+      allow get: if isOwner(userId) || isSuperAdmin();
+      allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() && isValidAdminUser(request.resource.data, userId);
       allow update: if isSuperAdmin()
         && isValidAdminUser(request.resource.data, userId)

@@ -5,10 +5,20 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getCached, setCached, invalidateCache } from "./cache.js";
-import { auth, db } from "../config/firebase-config.js";
+import { auth, db, DIVISION_ID } from "../config/firebase-config.js";
 
 const ALLOWED_ADMIN_ROLES = ["super_admin", "division_admin"];
 const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let activeSessionState = { role: null, divisionId: DIVISION_ID };
+
+export function getActiveAdminRole() {
+  return activeSessionState.role;
+}
+
+export function getActiveDivisionId() {
+  return activeSessionState.divisionId || DIVISION_ID;
+}
 
 export function formatAuthError(err) {
   const code = err?.code || "";
@@ -47,17 +57,23 @@ function createCodedError(code) {
 export async function resolveAdminRole(user, forceRefresh = false) {
   const tokenResult = await user.getIdTokenResult(forceRefresh);
   const claimRole = tokenResult.claims?.role;
-  if (ALLOWED_ADMIN_ROLES.includes(claimRole) && tokenResult.claims?.active !== false) {
-    return { role: claimRole, claims: tokenResult.claims };
+  const cacheKey = `admin_role_${user.uid}`;
+
+  // Super Admin can resolve immediately from active custom claims
+  if (claimRole === "super_admin" && tokenResult.claims?.active !== false) {
+    return {
+      role: "super_admin",
+      divisionId: tokenResult.claims?.divisionId || DIVISION_ID,
+      claims: tokenResult.claims,
+    };
   }
 
-  const cacheKey = `admin_role_${user.uid}`;
   if (!forceRefresh) {
     const cached = getCached(cacheKey);
     if (cached) return cached;
   }
 
-  // Fallback: check adminUsers/{uid} document when custom claims are not yet set
+  // Check adminUsers/{uid} for up-to-date active status, role, and assigned divisionId
   let snap;
   try {
     snap = await getDoc(doc(db, "adminUsers", user.uid));
@@ -80,7 +96,11 @@ export async function resolveAdminRole(user, forceRefresh = false) {
     return { errorCode: "role-unauthorized" };
   }
 
-  const resolved = { role: data.role, claims: data };
+  const resolved = {
+    role: data.role,
+    divisionId: data.divisionId || tokenResult.claims?.divisionId || DIVISION_ID,
+    claims: data,
+  };
   setCached(cacheKey, resolved, AUTH_CACHE_TTL_MS);
   return resolved;
 }
@@ -112,25 +132,40 @@ export async function loginAdmin(email, password) {
 }
 
 export async function logoutAdmin() {
+  activeSessionState = { role: null, divisionId: DIVISION_ID };
   invalidateCache("admin_role_");
+  invalidateCache("division_info");
+  invalidateCache("division_ensured");
   await signOut(auth);
 }
 
 export function watchAdminAuth(callback) {
   return onAuthStateChanged(auth, async (user) => {
     if (!user) {
+      activeSessionState = { role: null, divisionId: DIVISION_ID };
       callback(null);
       return;
     }
     try {
       const resolved = await resolveAdminRole(user, false);
       if (!resolved || resolved.errorCode) {
+        activeSessionState = { role: null, divisionId: DIVISION_ID };
         const code = resolved?.errorCode || "role-unauthorized";
         callback({ unauthorized: true, user, code, message: formatAuthError({ code }) });
         return;
       }
-      callback({ user, role: resolved.role, claims: resolved.claims });
+      activeSessionState = {
+        role: resolved.role,
+        divisionId: resolved.divisionId || DIVISION_ID,
+      };
+      callback({
+        user,
+        role: resolved.role,
+        divisionId: activeSessionState.divisionId,
+        claims: resolved.claims,
+      });
     } catch (err) {
+      activeSessionState = { role: null, divisionId: DIVISION_ID };
       callback({
         unauthorized: true,
         user,

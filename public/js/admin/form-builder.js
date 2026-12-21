@@ -45,6 +45,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           logoUrl: existingForm.logoUrl || "",
           logoPath: existingForm.logoPath || "",
           scopeType: existingForm.scopeType || "all_sectors",
+          organizationPosition: existingForm.organizationPosition === "bottom" ? "bottom" : "top",
           allowedSectorIds: existingForm.allowedSectorIds || [],
           allowedUnitIds: existingForm.allowedUnitIds || [],
           sections: normalizeFormSections(existingForm),
@@ -59,6 +60,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           logoUrl: "",
           logoPath: "",
           scopeType: "all_sectors",
+          organizationPosition: "top",
           allowedSectorIds: [],
           allowedUnitIds: [],
           sections: [
@@ -168,6 +170,15 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
                   <option value="selected_sectors" ${state.scopeType === "selected_sectors" ? "selected" : ""}>Selected Sectors</option>
                   <option value="selected_units" ${state.scopeType === "selected_units" ? "selected" : ""}>Selected Units</option>
                 </select>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label small fw-semibold" for="fb-org-position">Organization Section Position</label>
+                <select class="form-select form-select-sm" id="fb-org-position">
+                  <option value="top" ${state.organizationPosition !== "bottom" ? "selected" : ""}>Top of Form</option>
+                  <option value="bottom" ${state.organizationPosition === "bottom" ? "selected" : ""}>Bottom of Form</option>
+                </select>
+                <div class="form-text">Choose whether Sector &amp; Unit selection appears at the top or before Submit.</div>
               </div>
 
               ${
@@ -417,6 +428,8 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
       state.slug = document.getElementById("fb-slug")?.value || "";
       state.instructions = document.getElementById("fb-instructions")?.value || "";
       state.scopeType = document.getElementById("fb-scope")?.value || "all_sectors";
+      state.organizationPosition =
+        document.getElementById("fb-org-position")?.value === "bottom" ? "bottom" : "top";
       if (state.scopeType === "selected_sectors") {
         state.allowedSectorIds = Array.from(
           document.querySelectorAll(".fb-scope-sector:checked")
@@ -453,6 +466,10 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
       document.getElementById("fb-scope")?.addEventListener("change", () => {
         syncTopInputs();
         render();
+      });
+
+      document.getElementById("fb-org-position")?.addEventListener("change", (e) => {
+        state.organizationPosition = e.target.value === "bottom" ? "bottom" : "top";
       });
 
       const logoInput = document.getElementById("fb-logo-input");
@@ -1163,6 +1180,40 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
         };
 
         const previewLogoSrc = pendingLogoPreviewUrl || state.logoUrl || "";
+        const previewOrgHtml = `
+          <h6 class="fw-bold border-bottom pb-2 mb-3">Organization Selection</h6>
+          <div class="row g-3 mb-3">
+            <div class="col-12">
+              <label class="form-label small fw-semibold required-asterisk">Select Sector</label>
+              <select class="form-select" id="prev-sector">
+                ${allowedSectors.length === 1 ? "" : `<option value="">Choose Sector...</option>`}
+                ${allowedSectors.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold required-asterisk">Select Unit</label>
+              <select class="form-select" id="prev-unit">
+                <option value="">Choose Unit...</option>
+              </select>
+            </div>
+          </div>
+        `;
+        const previewSectionsHtml = state.sections
+          .map(
+            (sec) => `
+          <div class="mb-3">
+            <h6 class="fw-bold border-bottom pb-2 mt-3 mb-3">${esc(sec.title)}</h6>
+            ${sec.description ? `<p class="small text-muted mb-2">${esc(sec.description)}</p>` : ""}
+            ${(sec.fields || []).filter((f) => f.visible !== false).map(renderPreviewField).join("")}
+          </div>
+        `
+          )
+          .join("");
+        const previewBodyContent =
+          state.organizationPosition === "bottom"
+            ? previewSectionsHtml + previewOrgHtml
+            : previewOrgHtml + previewSectionsHtml;
+
         body.innerHTML = `
           <div class="p-3 rounded" style="background-color: #f4f5f9;">
             <div class="card p-4 mb-3 text-center" style="border-top: 5px solid var(--primary-purple); border-radius: 1rem;">
@@ -1179,33 +1230,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
             </div>
 
             <div class="card p-3 p-md-4" style="border-radius: 1rem;">
-              <h6 class="fw-bold border-bottom pb-2 mb-3">Organization Selection</h6>
-              <div class="row g-3 mb-3">
-                <div class="col-12">
-                  <label class="form-label small fw-semibold required-asterisk">Select Sector</label>
-                  <select class="form-select" id="prev-sector">
-                    ${allowedSectors.length === 1 ? "" : `<option value="">Choose Sector...</option>`}
-                    ${allowedSectors.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="col-12">
-                  <label class="form-label small fw-semibold required-asterisk">Select Unit</label>
-                  <select class="form-select" id="prev-unit">
-                    <option value="">Choose Unit...</option>
-                  </select>
-                </div>
-              </div>
-              ${state.sections
-                .map(
-                  (sec) => `
-                <div class="mb-3">
-                  <h6 class="fw-bold border-bottom pb-2 mt-3 mb-3">${esc(sec.title)}</h6>
-                  ${sec.description ? `<p class="small text-muted mb-2">${esc(sec.description)}</p>` : ""}
-                  ${(sec.fields || []).filter((f) => f.visible !== false).map(renderPreviewField).join("")}
-                </div>
-              `
-                )
-                .join("")}
+              ${previewBodyContent}
               <div class="d-grid mt-3">
                 <button type="button" class="btn btn-primary py-2 fw-semibold">Submit Registration</button>
               </div>

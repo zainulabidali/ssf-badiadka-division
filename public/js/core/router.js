@@ -17,6 +17,7 @@ const mobileMoreClose = document.getElementById("mobile-more-close");
 const mobileSheetUserEmail = document.getElementById("mobile-sheet-user-email");
 
 let currentUser = null;
+let currentSession = null;
 const initialHash = window.location.hash.replace(/^#/, "");
 let currentRoute = initialHash || "dashboard";
 
@@ -38,6 +39,10 @@ const ROUTES = {
     import("../admin/analytics.js").then((m) => m.renderAnalytics(viewContainer, params)),
   "excel-tools": () =>
     import("../admin/excel-tools.js").then((m) => m.renderExcelTools(viewContainer)),
+  "division-admins": () =>
+    import("../admin/division-admins.js").then((m) =>
+      m.renderDivisionAdmins(viewContainer, currentSession)
+    ),
 };
 
 function closeMobileOverlays() {
@@ -60,7 +65,11 @@ function openMoreSheet() {
 }
 
 export function navigate(route, params = {}) {
-  currentRoute = ROUTES[route] ? route : "dashboard";
+  let targetRoute = ROUTES[route] ? route : "dashboard";
+  if (targetRoute === "division-admins" && currentSession?.role !== "super_admin") {
+    targetRoute = "dashboard";
+  }
+  currentRoute = targetRoute;
   if (window.location.hash !== `#${currentRoute}`) {
     history.replaceState(null, "", `#${currentRoute}`);
   }
@@ -145,6 +154,8 @@ document.getElementById("mobile-sheet-logout")?.addEventListener("click", handle
 watchAdminAuth((session) => {
   if (!session || session.unauthorized) {
     currentUser = null;
+    currentSession = null;
+    document.querySelectorAll(".super-admin-only").forEach((el) => el.classList.add("d-none"));
     adminShell.classList.add("d-none");
     loginScreen.classList.remove("d-none");
     if (session?.unauthorized) {
@@ -156,9 +167,14 @@ watchAdminAuth((session) => {
   }
 
   currentUser = session.user;
-  userEmailEl.textContent = `${session.user.email}`;
+  currentSession = session;
+  const isSuper = session.role === "super_admin";
+  document.querySelectorAll(".super-admin-only").forEach((el) => el.classList.toggle("d-none", !isSuper));
+
+  const roleLabel = isSuper ? "Super Admin" : "Division Admin";
+  userEmailEl.textContent = `${session.user.email} (${roleLabel})`;
   if (mobileSheetUserEmail) {
-    mobileSheetUserEmail.textContent = `${session.user.email}`;
+    mobileSheetUserEmail.textContent = `${session.user.email} (${roleLabel})`;
   }
   loginScreen.classList.add("d-none");
   adminShell.classList.remove("d-none");

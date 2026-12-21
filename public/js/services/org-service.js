@@ -1,4 +1,5 @@
 import { DIVISION_ID } from "../config/firebase-config.js";
+import { getActiveAdminRole, getActiveDivisionId } from "../core/auth.js";
 import {
   getCached,
   setCached,
@@ -30,25 +31,27 @@ const SECTORS_CACHE_KEY = "sectors_all";
 const UNITS_CACHE_KEY = "units_all";
 
 export async function getDivisionInfo() {
-  const cached = getCached("division_info");
+  const activeDivId = getActiveDivisionId();
+  const cacheKey = `division_info_${activeDivId}`;
+  const cached = getCached(cacheKey);
   if (cached) return cached;
 
-  return dedupedRead("division_info", async () => {
-    const ref = doc(db, "organizations", DIVISION_ID);
+  return dedupedRead(cacheKey, async () => {
+    const ref = doc(db, "organizations", activeDivId);
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const raw = snap.data();
       const normalizedName =
-        !raw.name || /badiyadukka|badiyadka/i.test(raw.name)
+        activeDivId === DIVISION_ID && (!raw.name || /badiyadukka|badiyadka/i.test(raw.name))
           ? "BADIADKA Division"
-          : raw.name;
+          : raw.name || activeDivId;
       const data = { id: snap.id, ...raw, name: normalizedName };
-      setCached("division_info", data);
+      setCached(cacheKey, data);
       return data;
     }
     const fallback = {
-      id: DIVISION_ID,
-      name: "BADIADKA Division",
+      id: activeDivId,
+      name: activeDivId === DIVISION_ID ? "BADIADKA Division" : activeDivId,
       logoUrl: "",
       active: true,
     };
@@ -57,19 +60,21 @@ export async function getDivisionInfo() {
 }
 
 export async function ensureDivisionExists() {
-  if (getCached("division_ensured")) return;
-  const ref = doc(db, "organizations", DIVISION_ID);
+  const activeDivId = getActiveDivisionId();
+  const ensuredKey = `division_ensured_${activeDivId}`;
+  if (getCached(ensuredKey)) return;
+  const ref = doc(db, "organizations", activeDivId);
   const snap = await getDoc(ref);
   if (!snap.exists()) {
     await setDoc(ref, {
-      name: "BADIADKA Division",
+      name: activeDivId === DIVISION_ID ? "BADIADKA Division" : activeDivId,
       active: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    invalidateCache("division_info");
+    invalidateCache(`division_info_${activeDivId}`);
   }
-  setCached("division_ensured", true, 30 * 60 * 1000);
+  setCached(ensuredKey, true, 30 * 60 * 1000);
 }
 
 export async function getAllSectors(forceRefresh = false, fullResync = false) {
@@ -94,19 +99,31 @@ export async function getAllSectors(forceRefresh = false, fullResync = false) {
         return local.items;
       }
       // Delta sync: fetch only updated/new sectors
-      const qDelta = query(
-        collection(db, "sectors"),
-        where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-      );
+      const isDivScoped = getActiveAdminRole() === "division_admin";
+      const qDelta = isDivScoped
+        ? query(
+            collection(db, "sectors"),
+            where("divisionId", "==", getActiveDivisionId()),
+            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
+          )
+        : query(
+            collection(db, "sectors"),
+            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
+          );
       const snap = await getDocs(qDelta);
       const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list = mergeLocalCollectionDelta("sectors", delta, syncTime).sort((a, b) =>
         (a.name || "").localeCompare(b.name || "")
       );
     } else {
-      const q = query(collection(db, "sectors"), orderBy("name", "asc"));
+      const isDivScoped = getActiveAdminRole() === "division_admin";
+      const q = isDivScoped
+        ? query(collection(db, "sectors"), where("divisionId", "==", getActiveDivisionId()))
+        : query(collection(db, "sectors"), orderBy("name", "asc"));
       const snap = await getDocs(q);
-      list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
       setLocalCollection("sectors", list, syncTime);
     }
 
@@ -158,19 +175,31 @@ export async function getAllUnits(forceRefresh = false, fullResync = false) {
         return local.items;
       }
       // Delta sync: fetch only updated/new units
-      const qDelta = query(
-        collection(db, "units"),
-        where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-      );
+      const isDivScoped = getActiveAdminRole() === "division_admin";
+      const qDelta = isDivScoped
+        ? query(
+            collection(db, "units"),
+            where("divisionId", "==", getActiveDivisionId()),
+            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
+          )
+        : query(
+            collection(db, "units"),
+            where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
+          );
       const snap = await getDocs(qDelta);
       const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list = mergeLocalCollectionDelta("units", delta, syncTime).sort((a, b) =>
         (a.name || "").localeCompare(b.name || "")
       );
     } else {
-      const q = query(collection(db, "units"), orderBy("name", "asc"));
+      const isDivScoped = getActiveAdminRole() === "division_admin";
+      const q = isDivScoped
+        ? query(collection(db, "units"), where("divisionId", "==", getActiveDivisionId()))
+        : query(collection(db, "units"), orderBy("name", "asc"));
       const snap = await getDocs(q);
-      list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
       setLocalCollection("units", list, syncTime);
     }
 
@@ -207,8 +236,9 @@ export async function createSector({ name, code = "" }) {
     throw new Error(`Sector "${cleanName}" already exists.`);
   }
 
+  const activeDivId = getActiveDivisionId();
   const payload = {
-    divisionId: DIVISION_ID,
+    divisionId: activeDivId,
     name: cleanName,
     active: true,
     createdAt: serverTimestamp(),
@@ -221,7 +251,7 @@ export async function createSector({ name, code = "" }) {
 
   mergeLocalCollectionDelta(
     "sectors",
-    [{ id: ref.id, divisionId: DIVISION_ID, name: cleanName, ...(cleanCode ? { code: cleanCode } : {}), active: true, updatedAt: new Date() }],
+    [{ id: ref.id, divisionId: activeDivId, name: cleanName, ...(cleanCode ? { code: cleanCode } : {}), active: true, updatedAt: new Date() }],
     Date.now()
   );
   invalidateCache("sectors");
@@ -288,8 +318,9 @@ export async function createUnit({ name, sectorId }) {
     throw new Error(`Unit "${cleanName}" already exists in ${sector.name}.`);
   }
 
+  const activeDivId = getActiveDivisionId();
   const ref = await addDoc(collection(db, "units"), {
-    divisionId: DIVISION_ID,
+    divisionId: activeDivId,
     sectorId,
     sectorName: sector.name,
     name: cleanName,
