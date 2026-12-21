@@ -4,9 +4,13 @@ import {
   createSector,
   updateSector,
   toggleSectorStatus,
+  deleteSector,
+  checkSectorDependencies,
   createUnit,
   updateUnit,
   toggleUnitStatus,
+  deleteUnit,
+  checkUnitDependencies,
 } from "../services/org-service.js";
 import { esc, showToast, renderLoading, renderError } from "../core/ui.js";
 
@@ -103,8 +107,13 @@ export async function renderOrganizations(container, params = {}) {
                                 </li>
                                 <li><hr class="dropdown-divider" /></li>
                                 <li>
-                                  <button class="dropdown-item ${s.active !== false ? "text-danger" : "text-success"} btn-toggle-sector" data-id="${esc(s.id)}" data-active="${s.active !== false}">
+                                  <button class="dropdown-item ${s.active !== false ? "text-warning" : "text-success"} btn-toggle-sector" data-id="${esc(s.id)}" data-active="${s.active !== false}">
                                     ${s.active !== false ? "Deactivate" : "Activate"}
+                                  </button>
+                                </li>
+                                <li>
+                                  <button class="dropdown-item text-danger btn-delete-sector" data-id="${esc(s.id)}">
+                                    Delete Sector
                                   </button>
                                 </li>
                               </ul>
@@ -178,8 +187,13 @@ export async function renderOrganizations(container, params = {}) {
                                 </li>
                                 <li><hr class="dropdown-divider" /></li>
                                 <li>
-                                  <button class="dropdown-item ${u.active !== false ? "text-danger" : "text-success"} btn-toggle-unit" data-id="${esc(u.id)}" data-active="${u.active !== false}">
+                                  <button class="dropdown-item ${u.active !== false ? "text-warning" : "text-success"} btn-toggle-unit" data-id="${esc(u.id)}" data-active="${u.active !== false}">
                                     ${u.active !== false ? "Deactivate" : "Activate"}
+                                  </button>
+                                </li>
+                                <li>
+                                  <button class="dropdown-item text-danger btn-delete-unit" data-id="${esc(u.id)}">
+                                    Delete Unit
                                   </button>
                                 </li>
                               </ul>
@@ -257,6 +271,29 @@ export async function renderOrganizations(container, params = {}) {
             </form>
           </div>
         </div>
+
+        <!-- Delete Confirmation Modal -->
+        <div class="modal fade" id="orgDeleteModal" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog">
+            <div class="modal-content">
+              <div class="modal-header">
+                <h5 class="modal-title fw-bold text-danger" id="org-delete-title">Confirm Delete</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body">
+                <p class="mb-2" id="org-delete-message"></p>
+                <div id="org-delete-warning" class="alert alert-warning small d-none mb-2"></div>
+                <p class="small text-muted mb-0">
+                  Historical registration submissions will remain preserved with their recorded Sector/Unit names.
+                </p>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="org-delete-confirm-btn">Confirm Delete</button>
+              </div>
+            </div>
+          </div>
+        </div>
       `;
 
       bindEvents();
@@ -265,8 +302,11 @@ export async function renderOrganizations(container, params = {}) {
     const bindEvents = () => {
       const sectorModalEl = document.getElementById("sectorModal");
       const unitModalEl = document.getElementById("unitModal");
+      const deleteModalEl = document.getElementById("orgDeleteModal");
       const sectorModal = new window.bootstrap.Modal(sectorModalEl);
       const unitModal = new window.bootstrap.Modal(unitModalEl);
+      const deleteModal = new window.bootstrap.Modal(deleteModalEl);
+      let pendingDelete = null;
 
       document.getElementById("btn-add-sector")?.addEventListener("click", () => {
         document.getElementById("sectorModalTitle").textContent = "Add Sector";
@@ -362,6 +402,96 @@ export async function renderOrganizations(container, params = {}) {
             showToast(err.message, "error");
           }
         });
+      });
+
+      const openDeleteConfirmation = async (type, id, label) => {
+        pendingDelete = { type, id };
+        const titleEl = document.getElementById("org-delete-title");
+        const msgEl = document.getElementById("org-delete-message");
+        const warnEl = document.getElementById("org-delete-warning");
+        const confirmBtn = document.getElementById("org-delete-confirm-btn");
+
+        titleEl.textContent = type === "sector" ? `Delete Sector: ${label}` : `Delete Unit: ${label}`;
+        msgEl.textContent =
+          type === "sector"
+            ? "Are you sure you want to delete this Sector? This action may affect existing registration data."
+            : "Are you sure you want to delete this Unit? This action may affect existing registration data.";
+        warnEl.className = "alert alert-info small mb-2";
+        warnEl.textContent = "Checking linked registration forms and submissions...";
+        confirmBtn.disabled = true;
+        deleteModal.show();
+
+        try {
+          const deps =
+            type === "sector"
+              ? await checkSectorDependencies(id)
+              : await checkUnitDependencies(id);
+
+          const warnings = [];
+          if (type === "sector" && deps.unitCount > 0) {
+            warnings.push(`${deps.unitCount} unit(s) belong to this Sector`);
+          }
+          if (deps.formCount > 0) {
+            warnings.push(
+              `referenced by ${deps.formCount} registration form(s) (${deps.linkedFormTitles.join(", ")})`
+            );
+          }
+          if (deps.submissionCount > 0) {
+            warnings.push(`${deps.submissionCount}${deps.submissionCount >= 100 ? "+" : ""} existing submission(s)`);
+          }
+
+          if (warnings.length > 0) {
+            warnEl.className = "alert alert-warning small mb-2";
+            warnEl.innerHTML = `<strong>Warning — Linked Data Found:</strong> This ${type} has ${warnings.join("; ")}. Consider deactivating instead of deleting if it is still needed.`;
+          } else {
+            warnEl.className = "alert alert-success small mb-2";
+            warnEl.textContent = `No linked registration forms or submissions were found for this ${type}.`;
+          }
+        } catch {
+          warnEl.className = "alert alert-warning small mb-2";
+          warnEl.textContent = "Could not verify linked registration records. Proceed with caution.";
+        } finally {
+          confirmBtn.disabled = false;
+        }
+      };
+
+      container.querySelectorAll(".btn-delete-sector").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const s = sectors.find((x) => x.id === btn.dataset.id);
+          if (s) openDeleteConfirmation("sector", s.id, s.name);
+        });
+      });
+
+      container.querySelectorAll(".btn-delete-unit").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const u = units.find((x) => x.id === btn.dataset.id);
+          if (u) openDeleteConfirmation("unit", u.id, u.name);
+        });
+      });
+
+      document.getElementById("org-delete-confirm-btn")?.addEventListener("click", async () => {
+        if (!pendingDelete) return;
+        const confirmBtn = document.getElementById("org-delete-confirm-btn");
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = "Deleting...";
+        try {
+          if (pendingDelete.type === "sector") {
+            await deleteSector(pendingDelete.id);
+            if (selectedSectorFilter === pendingDelete.id) selectedSectorFilter = "";
+            showToast("Sector deleted.");
+          } else {
+            await deleteUnit(pendingDelete.id);
+            showToast("Unit deleted.");
+          }
+          deleteModal.hide();
+          pendingDelete = null;
+          renderOrganizations(container, { sectorId: selectedSectorFilter });
+        } catch (err) {
+          showToast(err.message || "Failed to delete.", "error");
+        } finally {
+          confirmBtn.disabled = false;
+          confirmBtn.textContent = "Confirm Delete";
+        }
       });
 
       document.getElementById("sectorForm")?.addEventListener("submit", async (e) => {

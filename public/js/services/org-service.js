@@ -19,9 +19,11 @@ import {
   addDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   query,
   where,
   orderBy,
+  limit,
   serverTimestamp,
   dedupedRead,
   auditAction,
@@ -331,7 +333,7 @@ export async function createUnit({ name, sectorId }) {
 
   mergeLocalCollectionDelta(
     "units",
-    [{ id: ref.id, divisionId: DIVISION_ID, sectorId, sectorName: sector.name, name: cleanName, active: true, updatedAt: new Date() }],
+    [{ id: ref.id, divisionId: activeDivId, sectorId, sectorName: sector.name, name: cleanName, active: true, updatedAt: new Date() }],
     Date.now()
   );
   invalidateCache("units");
@@ -388,4 +390,74 @@ export async function toggleUnitStatus(unitId, active) {
   }
   invalidateCache("units");
   await auditAction(active ? "UNIT_ACTIVATE" : "UNIT_DEACTIVATE", "unit", unitId);
+}
+
+async function countSubmissionLinks(field, value) {
+  const isOtherDivAdmin =
+    getActiveAdminRole() === "division_admin" && getActiveDivisionId() !== DIVISION_ID;
+  const formsQuery = isOtherDivAdmin
+    ? query(collection(db, "registrationForms"), where("divisionId", "==", getActiveDivisionId()))
+    : collection(db, "registrationForms");
+  const formsSnap = await getDocs(formsQuery);
+  const linkedFormTitles = [];
+  let submissionCount = 0;
+
+  for (const formDoc of formsSnap.docs) {
+    const f = formDoc.data() || {};
+    const listField = field === "sectorId" ? "allowedSectorIds" : "allowedUnitIds";
+    const legacyField = field === "sectorId" ? "selectedSectorIds" : "selectedUnitIds";
+    const inScopeList =
+      (Array.isArray(f[listField]) && f[listField].includes(value)) ||
+      (Array.isArray(f[legacyField]) && f[legacyField].includes(value));
+
+    const subSnap = await getDocs(
+      query(
+        collection(db, "registrationForms", formDoc.id, "submissions"),
+        where(field, "==", value),
+        limit(100)
+      )
+    );
+    submissionCount += subSnap.size;
+    if (inScopeList || subSnap.size > 0) {
+      linkedFormTitles.push(f.title || formDoc.id);
+    }
+  }
+
+  return {
+    formCount: linkedFormTitles.length,
+    submissionCount,
+    linkedFormTitles,
+  };
+}
+
+export async function checkSectorDependencies(sectorId) {
+  const units = await getAllUnits();
+  const unitCount = units.filter((u) => u.sectorId === sectorId).length;
+  const { formCount, submissionCount, linkedFormTitles } = await countSubmissionLinks("sectorId", sectorId);
+  return { unitCount, formCount, submissionCount, linkedFormTitles };
+}
+
+export async function checkUnitDependencies(unitId) {
+  return countSubmissionLinks("unitId", unitId);
+}
+
+function removeFromLocalCollection(name, id) {
+  const local = getLocalCollection(name);
+  if (!local || !Array.isArray(local.items)) return;
+  const filtered = local.items.filter((item) => item.id !== id);
+  setLocalCollection(name, filtered, local.lastSyncedAt || Date.now());
+}
+
+export async function deleteSector(sectorId) {
+  await deleteDoc(doc(db, "sectors", sectorId));
+  removeFromLocalCollection("sectors", sectorId);
+  invalidateCache("sectors");
+  await auditAction("SECTOR_DELETE", "sector", sectorId);
+}
+
+export async function deleteUnit(unitId) {
+  await deleteDoc(doc(db, "units", unitId));
+  removeFromLocalCollection("units", unitId);
+  invalidateCache("units");
+  await auditAction("UNIT_DELETE", "unit", unitId);
 }

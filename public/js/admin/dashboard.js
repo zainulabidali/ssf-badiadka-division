@@ -125,9 +125,8 @@ export async function renderDashboard(container, navigate) {
       </div>
     `;
 
-    document.getElementById("dash-refresh-btn")?.addEventListener("click", async (e) => {
-      const fullResync = Boolean(e.shiftKey);
-      await Promise.all([getAllSectors(true, fullResync), getAllUnits(true, fullResync)]);
+    document.getElementById("dash-refresh-btn")?.addEventListener("click", async () => {
+      await Promise.all([getAllSectors(true, true), getAllUnits(true, true)]);
       renderDashboard(container, navigate);
     });
 

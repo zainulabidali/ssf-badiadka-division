@@ -391,7 +391,7 @@ service cloud.firestore {
       allow update: if isDivisionAdminFor(resource.data.divisionId)
         && isValidSector(request.resource.data)
         && areImmutableFieldsUnchanged(['divisionId', 'createdAt', 'createdBy']);
-      allow delete: if isSuperAdmin();
+      allow delete: if isDivisionAdminFor(resource.data.divisionId);
     }
 
     // Units
@@ -401,7 +401,7 @@ service cloud.firestore {
       allow update: if isDivisionAdminFor(resource.data.divisionId)
         && isValidUnit(request.resource.data)
         && areImmutableFieldsUnchanged(['divisionId', 'createdAt', 'createdBy']);
-      allow delete: if isSuperAdmin();
+      allow delete: if isDivisionAdminFor(resource.data.divisionId);
     }
 
     // Registration Forms

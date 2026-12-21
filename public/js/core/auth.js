@@ -4,7 +4,7 @@ import {
   onAuthStateChanged,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { getCached, setCached, invalidateCache } from "./cache.js";
+import { getCached, setCached, invalidateCache, clearLocalCollection } from "./cache.js";
 import { auth, db, DIVISION_ID } from "../config/firebase-config.js";
 
 const ALLOWED_ADMIN_ROLES = ["super_admin", "division_admin"];
@@ -136,6 +136,12 @@ export async function logoutAdmin() {
   invalidateCache("admin_role_");
   invalidateCache("division_info");
   invalidateCache("division_ensured");
+  invalidateCache("sectors");
+  invalidateCache("units");
+  invalidateCache("forms_");
+  clearLocalCollection("sectors");
+  clearLocalCollection("units");
+  clearLocalCollection("registrationForms");
   await signOut(auth);
 }
 
