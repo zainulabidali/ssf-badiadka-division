@@ -44,8 +44,8 @@ export async function renderDashboard(container, navigate) {
 
       <div class="row g-3 mb-4">
         <div class="col-6 col-md-4 col-lg-3">
-          <div class="card stat-card">
-            <div class="d-flex justify-content-between align-items-start mb-2">
+          <div class="card stat-card h-100">
+            <div class="d-flex justify-content-between align-items-start mb-1 mb-md-2">
               <div class="stat-card-label">Total Sectors</div>
               <span class="stat-icon-badge">S</span>
             </div>
@@ -54,8 +54,8 @@ export async function renderDashboard(container, navigate) {
           </div>
         </div>
         <div class="col-6 col-md-4 col-lg-3">
-          <div class="card stat-card">
-            <div class="d-flex justify-content-between align-items-start mb-2">
+          <div class="card stat-card h-100">
+            <div class="d-flex justify-content-between align-items-start mb-1 mb-md-2">
               <div class="stat-card-label">Total Units</div>
               <span class="stat-icon-badge">U</span>
             </div>
@@ -75,9 +75,9 @@ export async function renderDashboard(container, navigate) {
               <table class="table table-hover align-middle mb-0">
                 <thead>
                   <tr>
-                    <th style="width: 68px;">Sl. No.</th>
+                    <th class="col-sl-num" style="width: 56px;">Sl.</th>
                     <th>Sector Name</th>
-                    <th class="text-end">Number of Units</th>
+                    <th class="text-end">Units</th>
                     <th class="text-end">Action</th>
                   </tr>
                 </thead>

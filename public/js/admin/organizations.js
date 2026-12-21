@@ -63,12 +63,12 @@ export async function renderOrganizations(container, params = {}) {
                 <table class="table table-hover align-middle mb-0">
                   <thead>
                     <tr>
-                      <th style="width: 68px;">Sl. No.</th>
+                      <th class="col-sl-num" style="width: 56px;">Sl.</th>
                       <th>Sector Name</th>
-                      <th>Code</th>
+                      <th class="d-none d-md-table-cell">Code</th>
                       <th class="text-end">Units</th>
                       <th>Status</th>
-                      <th class="text-end" style="width: 72px;">Actions</th>
+                      <th class="text-end" style="width: 56px;">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -81,7 +81,7 @@ export async function renderOrganizations(container, params = {}) {
                         <tr>
                           <td class="text-muted small fw-semibold">${idx + 1}</td>
                           <td class="fw-semibold">${esc(s.name)}</td>
-                          <td class="text-muted">${esc(s.code || "—")}</td>
+                          <td class="text-muted d-none d-md-table-cell">${esc(s.code || "—")}</td>
                           <td class="text-end">${unitCountBySector.get(s.id) || 0}</td>
                           <td>
                             <span class="badge ${s.active !== false ? "badge-status-active" : "badge-status-inactive"}">
@@ -148,11 +148,11 @@ export async function renderOrganizations(container, params = {}) {
                 <table class="table table-hover align-middle mb-0">
                   <thead>
                     <tr>
-                      <th style="width: 68px;">Sl. No.</th>
+                      <th class="col-sl-num" style="width: 56px;">Sl.</th>
                       <th>Unit Name</th>
-                      <th>Sector</th>
+                      <th class="d-none d-md-table-cell">Sector</th>
                       <th>Status</th>
-                      <th class="text-end" style="width: 72px;">Actions</th>
+                      <th class="text-end" style="width: 56px;">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -166,8 +166,11 @@ export async function renderOrganizations(container, params = {}) {
                               return `
                         <tr>
                           <td class="text-muted small fw-semibold">${idx + 1}</td>
-                          <td class="fw-semibold">${esc(u.name)}</td>
-                          <td>${esc(secName)}</td>
+                          <td>
+                            <div class="fw-semibold">${esc(u.name)}</div>
+                            <div class="small text-muted d-md-none">${esc(secName)}</div>
+                          </td>
+                          <td class="d-none d-md-table-cell">${esc(secName)}</td>
                           <td>
                             <span class="badge ${u.active !== false ? "badge-status-active" : "badge-status-inactive"}">
                               ${u.active !== false ? "Active" : "Inactive"}

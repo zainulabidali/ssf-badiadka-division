@@ -50,8 +50,8 @@ export async function renderAnalytics(container, params = {}) {
               Aggregate breakdown (Last synced: ${summary?.lastSyncedAt ? formatDate(summary.lastSyncedAt) : "Live"})
             </p>
           </div>
-          <div class="d-flex gap-2">
-            <select class="form-select form-select-sm w-auto" id="ana-form-select">
+          <div class="d-flex flex-wrap align-items-center gap-2 w-100 w-lg-auto">
+            <select class="form-select form-select-sm flex-grow-1 flex-lg-grow-0" id="ana-form-select" style="min-width: 140px;">
               ${forms
                 .map(
                   (f) =>
@@ -59,32 +59,32 @@ export async function renderAnalytics(container, params = {}) {
                 )
                 .join("")}
             </select>
-            <button class="btn btn-primary btn-sm" id="ana-sync-btn">Sync Live Shards</button>
+            <button class="btn btn-primary btn-sm text-nowrap" id="ana-sync-btn">Sync Live Shards</button>
           </div>
         </div>
 
         <div class="row g-3 mb-4">
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Total Registrations</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Total Registrations</div>
               <div class="stat-card-value">${Number(summary?.total || 0)}</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Approved</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Approved</div>
               <div class="stat-card-value text-success">${Number(summary?.byStatus?.approved || 0)}</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Pending</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Pending</div>
               <div class="stat-card-value text-warning">${Number(summary?.byStatus?.pending || 0)}</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Rejected</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Rejected</div>
               <div class="stat-card-value text-danger">${Number(summary?.byStatus?.rejected || 0)}</div>
             </div>
           </div>

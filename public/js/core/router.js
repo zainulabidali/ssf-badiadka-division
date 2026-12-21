@@ -1,6 +1,7 @@
 import { loginAdmin, logoutAdmin, watchAdminAuth, formatAuthError } from "./auth.js";
 import { showToast } from "./ui.js";
 
+const authLoadingScreen = document.getElementById("auth-loading-screen");
 const loginScreen = document.getElementById("login-screen");
 const adminShell = document.getElementById("admin-shell");
 const viewContainer = document.getElementById("admin-view-container");
@@ -152,6 +153,8 @@ document.getElementById("admin-logout-btn")?.addEventListener("click", handleLog
 document.getElementById("mobile-sheet-logout")?.addEventListener("click", handleLogout);
 
 watchAdminAuth((session) => {
+  authLoadingScreen?.classList.add("d-none");
+
   if (!session || session.unauthorized) {
     currentUser = null;
     currentSession = null;
@@ -166,6 +169,9 @@ watchAdminAuth((session) => {
     return;
   }
 
+  const sameUserAlreadyActive =
+    currentUser?.uid === session.user.uid && !adminShell.classList.contains("d-none");
+
   currentUser = session.user;
   currentSession = session;
   const isSuper = session.role === "super_admin";
@@ -178,12 +184,8 @@ watchAdminAuth((session) => {
   }
   loginScreen.classList.add("d-none");
   adminShell.classList.remove("d-none");
-  navigate(currentRoute);
 
-  // Background preload of core admin modules & reference data for instant tab switching
-  setTimeout(() => {
-    import("../admin/organizations.js").catch(() => {});
-    import("../admin/registrations.js").catch(() => {});
-    import("../admin/submissions.js").catch(() => {});
-  }, 400);
+  if (!sameUserAlreadyActive) {
+    navigate(currentRoute);
+  }
 });

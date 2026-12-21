@@ -120,24 +120,28 @@ export async function renderRegistrations(container, navigate, currentUser = nul
         </div>
 
         <!-- Search, Filter & Sort Bar -->
-        <div class="classic-filter-bar mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <div class="flex-grow-1" style="min-width: 220px; max-width: 360px;">
-            <input type="search" class="form-control form-control-sm" id="reg-search-input"
-              placeholder="Search forms by name, slug, or ID..." value="${esc(searchQuery)}" />
-          </div>
-          <div class="d-flex flex-wrap gap-2">
-            <select class="form-select form-select-sm w-auto" id="reg-status-filter">
-              <option value="all" ${activeStatusFilter === "all" ? "selected" : ""}>All Statuses</option>
-              <option value="published" ${activeStatusFilter === "published" ? "selected" : ""}>Published</option>
-              <option value="draft" ${activeStatusFilter === "draft" ? "selected" : ""}>Draft</option>
-              <option value="closed" ${activeStatusFilter === "closed" ? "selected" : ""}>Closed</option>
-            </select>
-            <select class="form-select form-select-sm w-auto" id="reg-sort-select">
-              <option value="newest" ${sortBy === "newest" ? "selected" : ""}>Newest First</option>
-              <option value="oldest" ${sortBy === "oldest" ? "selected" : ""}>Oldest First</option>
-              <option value="name_asc" ${sortBy === "name_asc" ? "selected" : ""}>Name (A–Z)</option>
-              <option value="submissions_desc" ${sortBy === "submissions_desc" ? "selected" : ""}>Most Submissions</option>
-            </select>
+        <div class="classic-filter-bar mb-3">
+          <div class="row g-2 align-items-center">
+            <div class="col-12 col-md-6 col-lg-5">
+              <input type="search" class="form-control form-control-sm" id="reg-search-input"
+                placeholder="Search forms by name, slug, or ID..." value="${esc(searchQuery)}" />
+            </div>
+            <div class="col-6 col-md-3 col-lg-auto ms-lg-auto">
+              <select class="form-select form-select-sm w-100" id="reg-status-filter">
+                <option value="all" ${activeStatusFilter === "all" ? "selected" : ""}>All Statuses</option>
+                <option value="published" ${activeStatusFilter === "published" ? "selected" : ""}>Published</option>
+                <option value="draft" ${activeStatusFilter === "draft" ? "selected" : ""}>Draft</option>
+                <option value="closed" ${activeStatusFilter === "closed" ? "selected" : ""}>Closed</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg-auto">
+              <select class="form-select form-select-sm w-100" id="reg-sort-select">
+                <option value="newest" ${sortBy === "newest" ? "selected" : ""}>Newest First</option>
+                <option value="oldest" ${sortBy === "oldest" ? "selected" : ""}>Oldest First</option>
+                <option value="name_asc" ${sortBy === "name_asc" ? "selected" : ""}>Name (A–Z)</option>
+                <option value="submissions_desc" ${sortBy === "submissions_desc" ? "selected" : ""}>Most Submissions</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -151,14 +155,14 @@ export async function renderRegistrations(container, navigate, currentUser = nul
               <table class="table table-hover align-middle mb-0">
                 <thead>
                   <tr>
-                    <th style="width: 68px;">Sl. No.</th>
+                    <th class="col-sl-num" style="width: 56px;">Sl.</th>
                     <th>Registration Name</th>
-                    <th>Registration ID</th>
-                    <th>Scope</th>
-                    <th class="text-end">Total Submissions</th>
-                    <th>Created Date</th>
+                    <th class="d-none d-md-table-cell">Registration ID</th>
+                    <th class="d-none d-lg-table-cell">Scope</th>
+                    <th class="text-end d-none d-md-table-cell">Total Submissions</th>
+                    <th class="d-none d-lg-table-cell">Created Date</th>
                     <th>Status</th>
-                    <th class="text-end" style="width: 72px;">Actions</th>
+                    <th class="text-end" style="width: 56px;">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -170,12 +174,13 @@ export async function renderRegistrations(container, navigate, currentUser = nul
                       <td class="text-muted small fw-semibold">${idx + 1}</td>
                       <td>
                         <div class="fw-semibold text-dark">${esc(f.title)}</div>
-                        <div class="small text-muted font-monospace">/register/${esc(f.slug)}</div>
+                        <div class="small text-muted font-monospace d-none d-md-block">/register/${esc(f.slug)}</div>
+                        <div class="small text-muted d-md-none">${Number(f.submissionCount || 0)} submissions</div>
                       </td>
-                      <td class="small font-monospace text-muted">${esc(f.id)}</td>
-                      <td class="small">${esc(SCOPE_LABELS[f.scopeType] || f.scopeType)}</td>
-                      <td class="text-end fw-semibold">${Number(f.submissionCount || 0)}</td>
-                      <td class="text-muted small">${formatDate(f.createdAt)}</td>
+                      <td class="small font-monospace text-muted d-none d-md-table-cell">${esc(f.id)}</td>
+                      <td class="small d-none d-lg-table-cell">${esc(SCOPE_LABELS[f.scopeType] || f.scopeType)}</td>
+                      <td class="text-end fw-semibold d-none d-md-table-cell">${Number(f.submissionCount || 0)}</td>
+                      <td class="text-muted small d-none d-lg-table-cell">${formatDate(f.createdAt)}</td>
                       <td>
                         <span class="badge badge-status-${esc(status)} text-capitalize">
                           ${esc(status)}

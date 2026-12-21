@@ -292,16 +292,16 @@
     z-index: 1030;
     background-color: #ffffff;
     border-bottom: 1px solid var(--border-light);
-    padding: 0.65rem 1rem;
+    padding: 0.5rem 0.75rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.5rem;
   }
 
   .mobile-hamburger-btn {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--border-light);
     background-color: #ffffff;
     color: var(--text-dark);
@@ -319,27 +319,90 @@
 
   /* Main Content spacing above floating bottom nav */
   .admin-main {
-    padding: 1rem 0.9rem calc(92px + env(safe-area-inset-bottom));
+    padding: 0.65rem 0.65rem calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .admin-main > div:first-child {
+    margin-bottom: 0.7rem !important;
+  }
+
+  .classic-page-header {
+    margin-bottom: 0.7rem !important;
+  }
+
+  .admin-main h1,
+  .classic-page-header h1,
+  .classic-page-header .h3,
+  .classic-page-header .h4 {
+    font-size: 1.15rem;
+    line-height: 1.25;
+    margin-bottom: 0.15rem !important;
   }
 
   .stat-card {
-    padding: 0.95rem 1rem;
+    padding: 0.68rem 0.78rem;
+  }
+
+  .stat-icon-badge {
+    width: 28px;
+    height: 28px;
+    font-size: 0.8rem;
   }
 
   .stat-card-value {
-    font-size: 1.55rem;
+    font-size: 1.32rem;
+  }
+
+  .admin-main .row.g-3,
+  .admin-main .row.g-4 {
+    --bs-gutter-x: 0.55rem;
+    --bs-gutter-y: 0.55rem;
+  }
+
+  .admin-main .mb-4 {
+    margin-bottom: 0.75rem !important;
+  }
+
+  .card-header {
+    padding: 0.6rem 0.75rem !important;
   }
 
   .classic-filter-bar {
-    padding: 0.75rem;
+    padding: 0.55rem 0.65rem;
+    margin-bottom: 0.65rem !important;
+  }
+
+  .admin-main .form-select,
+  .admin-main .form-control {
+    max-width: 100%;
+  }
+
+  .admin-main .btn-sm {
+    padding: 0.32rem 0.6rem;
+    font-size: 0.8rem;
   }
 
   .table-responsive {
     -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+
+  .table th,
+  .table td {
+    padding: 0.48rem 0.42rem;
+    font-size: 0.83rem;
+  }
+
+  .col-sl-num {
+    width: 36px !important;
+  }
+
+  .chart-container {
+    height: 230px;
   }
 
   .modal-dialog {
-    margin: 0.6rem;
+    margin: 0.5rem;
   }
 
   .modal-content {

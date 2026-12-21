@@ -86,8 +86,8 @@ export async function renderSubmissions(container, params = {}, navigate) {
             <h1 class="h4 fw-bold mb-1">Registration Submissions</h1>
             <p class="text-muted small mb-0">View, filter, verify, and export submitted records</p>
           </div>
-          <div class="d-flex flex-wrap gap-2">
-            <select class="form-select form-select-sm w-auto" id="sub-form-select">
+          <div class="d-flex flex-wrap align-items-center gap-2 w-100 w-lg-auto" style="max-width: 100%;">
+            <select class="form-select form-select-sm flex-grow-1 flex-lg-grow-0" id="sub-form-select" style="min-width: 140px;">
               ${forms
                 .map(
                   (f) =>
@@ -95,44 +95,44 @@ export async function renderSubmissions(container, params = {}, navigate) {
                 )
                 .join("")}
             </select>
-            <button class="btn btn-outline-primary btn-sm" id="sub-analytics-btn">Analytics</button>
-            <button class="btn btn-outline-secondary btn-sm" id="sub-export-btn">Export Excel</button>
+            <button class="btn btn-outline-primary btn-sm text-nowrap" id="sub-analytics-btn">Analytics</button>
+            <button class="btn btn-outline-secondary btn-sm text-nowrap" id="sub-export-btn">Export Excel</button>
           </div>
         </div>
 
         <div class="row g-3 mb-3">
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Total Registrations</div>
-              <div class="h4 fw-bold mb-0">${Number(totalCount)}</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Total Registrations</div>
+              <div class="stat-card-value">${Number(totalCount)}</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Active Sectors Represented</div>
-              <div class="h4 fw-bold mb-0">${Object.keys(summary?.bySector || {}).length}</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Active Sectors</div>
+              <div class="stat-card-value">${Object.keys(summary?.bySector || {}).length}</div>
             </div>
           </div>
           <div class="col-6 col-md-3">
-            <div class="card p-3">
-              <div class="small text-muted">Active Units Represented</div>
-              <div class="h4 fw-bold mb-0">${Object.keys(summary?.byUnit || {}).length}</div>
+            <div class="card stat-card h-100">
+              <div class="stat-card-label">Active Units</div>
+              <div class="stat-card-value">${Object.keys(summary?.byUnit || {}).length}</div>
             </div>
           </div>
-          <div class="col-6 col-md-3 d-flex align-items-center">
+          <div class="col-6 col-md-3 d-flex align-items-stretch">
             <button class="btn btn-sm btn-outline-dark w-100" id="sub-sync-counts-btn">
               Sync Live Counts
             </button>
           </div>
         </div>
 
-        <div class="card p-3 mb-3">
+        <div class="card p-2 p-md-3 mb-3">
           <div class="row g-2">
-            <div class="col-md-4">
+            <div class="col-12 col-md-4">
               <input type="text" class="form-control form-control-sm" id="sub-search-input"
                 placeholder="Search by Name or Mobile Number..." value="${esc(filters.search)}" />
             </div>
-            <div class="col-md-3">
+            <div class="col-6 col-md-3">
               <select class="form-select form-select-sm" id="sub-sector-filter">
                 <option value="">All Sectors</option>
                 ${sectors
@@ -143,7 +143,7 @@ export async function renderSubmissions(container, params = {}, navigate) {
                   .join("")}
               </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-6 col-md-3">
               <select class="form-select form-select-sm" id="sub-unit-filter">
                 <option value="">All Units</option>
                 ${filteredUnits
@@ -157,7 +157,7 @@ export async function renderSubmissions(container, params = {}, navigate) {
             ${
               classField && Array.isArray(classField.options) && classField.options.length > 0
                 ? `
-              <div class="col-md-2">
+              <div class="col-12 col-md-2">
                 <select class="form-select form-select-sm" id="sub-class-filter">
                   <option value="">All ${esc(classField.label)}</option>
                   ${classField.options
@@ -189,17 +189,17 @@ export async function renderSubmissions(container, params = {}, navigate) {
             <table class="table table-hover align-middle mb-0">
               <thead>
                 <tr>
-                  <th style="width: 40px;">
+                  <th style="width: 36px;">
                     <input type="checkbox" class="form-check-input" id="sub-select-all" aria-label="Select all on page" />
                   </th>
-                  <th style="width: 68px;">Sl. No.</th>
-                  <th>Registration ID</th>
-                  <th>Name</th>
-                  <th>Mobile Number</th>
-                  <th>Sector</th>
-                  <th>Unit</th>
-                  <th>Submission Date</th>
-                  <th>Status</th>
+                  <th class="col-sl-num" style="width: 48px;">Sl.</th>
+                  <th class="d-none d-lg-table-cell">Registration ID</th>
+                  <th>Participant</th>
+                  <th class="d-none d-md-table-cell">Mobile Number</th>
+                  <th class="d-none d-md-table-cell">Sector</th>
+                  <th class="d-none d-md-table-cell">Unit</th>
+                  <th class="d-none d-lg-table-cell">Submission Date</th>
+                  <th class="d-none d-md-table-cell">Status</th>
                   <th class="text-end">Details</th>
                 </tr>
               </thead>
@@ -215,20 +215,32 @@ export async function renderSubmissions(container, params = {}, navigate) {
                         <input type="checkbox" class="form-check-input sub-row-check" data-id="${esc(item.id)}" ${selectedIds.has(item.id) ? "checked" : ""} aria-label="Select ${esc(item.applicantName)}" />
                       </td>
                       <td class="text-muted small fw-semibold">${cursorStack.length * 25 + idx + 1}</td>
-                      <td class="font-monospace small">${esc(item.registrationNumber || item.id)}</td>
-                      <td class="fw-semibold">${esc(item.applicantName)}</td>
-                      <td>${esc(item.mobileNumber || "—")}</td>
-                      <td>${esc(item.sectorName || "—")}</td>
-                      <td>${esc(item.unitName || "—")}</td>
-                      <td class="small text-muted">${formatDate(item.submittedAt)}</td>
+                      <td class="font-monospace small d-none d-lg-table-cell">${esc(item.registrationNumber || item.id)}</td>
                       <td>
+                        <div class="fw-semibold text-dark">${esc(item.applicantName)}</div>
+                        <div class="d-md-none small text-muted mt-1" style="line-height: 1.35;">
+                          <div>${esc(item.mobileNumber || "—")}${item.classFilterValue ? ` · <strong>${esc(item.classFilterValue)}</strong>` : ""}</div>
+                          <div>${esc(item.sectorName || "—")} · ${esc(item.unitName || "—")}</div>
+                          <div class="mt-1">
+                            <span class="badge badge-status-${esc(item.status || "pending")} text-capitalize">
+                              ${esc(item.status || "pending")}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="d-none d-md-table-cell">${esc(item.mobileNumber || "—")}</td>
+                      <td class="d-none d-md-table-cell">${esc(item.sectorName || "—")}</td>
+                      <td class="d-none d-md-table-cell">${esc(item.unitName || "—")}</td>
+                      <td class="small text-muted d-none d-lg-table-cell">${formatDate(item.submittedAt)}</td>
+                      <td class="d-none d-md-table-cell">
                         <span class="badge badge-status-${esc(item.status || "pending")} text-capitalize">
                           ${esc(item.status || "pending")}
                         </span>
                       </td>
                       <td class="text-end">
-                        <button class="btn btn-sm btn-outline-primary btn-view-sub" data-id="${esc(item.id)}">
-                          View Details
+                        <button class="btn btn-sm btn-outline-primary btn-view-sub text-nowrap" data-id="${esc(item.id)}">
+                          <span class="d-none d-md-inline">View Details</span>
+                          <span class="d-md-none">View</span>
                         </button>
                       </td>
                     </tr>

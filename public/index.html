@@ -11,8 +11,14 @@
   <link href="./css/admin.css" rel="stylesheet" />
 </head>
 <body>
+  <!-- Auth Initialization Loading Screen -->
+  <div id="auth-loading-screen" class="d-flex flex-column align-items-center justify-content-center min-vh-100 bg-light">
+    <div class="spinner-border text-primary mb-2" role="status" aria-hidden="true"></div>
+    <div class="small text-muted fw-semibold">Restoring session...</div>
+  </div>
+
   <!-- Admin Login Screen -->
-  <div id="login-screen" class="container py-5">
+  <div id="login-screen" class="container py-5 d-none">
     <div class="row justify-content-center">
       <div class="col-md-5 col-lg-4">
         <div class="card p-4 mt-4">

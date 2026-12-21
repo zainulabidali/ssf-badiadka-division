@@ -2,6 +2,8 @@ import {
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getCached, setCached, invalidateCache, clearLocalCollection } from "./cache.js";
@@ -78,6 +80,14 @@ export async function resolveAdminRole(user, forceRefresh = false) {
   try {
     snap = await getDoc(doc(db, "adminUsers", user.uid));
   } catch (err) {
+    // On transient network failure during refresh, fall back to valid cached role if available
+    const fallbackCached = getCached(cacheKey);
+    if (
+      fallbackCached &&
+      err?.code !== "permission-denied"
+    ) {
+      return fallbackCached;
+    }
     if (err?.code === "permission-denied") {
       throw createCodedError("permission-denied");
     }
@@ -108,6 +118,7 @@ export async function resolveAdminRole(user, forceRefresh = false) {
 export async function loginAdmin(email, password) {
   let cred;
   try {
+    await setPersistence(auth, browserLocalPersistence);
     cred = await signInWithEmailAndPassword(auth, String(email || "").trim(), password);
   } catch (err) {
     const mapped = new Error(formatAuthError(err));
