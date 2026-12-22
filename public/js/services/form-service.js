@@ -2,6 +2,7 @@ import {
   ref,
   uploadBytes,
   getDownloadURL,
+  deleteObject,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 import { storage, DIVISION_ID } from "../config/firebase-config.js";
 import { getActiveAdminRole, getActiveDivisionId } from "../core/session-state.js";
@@ -26,6 +27,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  writeBatch,
   query,
   where,
   orderBy,
@@ -35,7 +37,7 @@ import {
   auditAction,
 } from "../core/db.js";
 
-const FORMS_CACHE_TTL_MS = 5 * 60 * 1000;
+const FORMS_CACHE_TTL_MS = 2 * 60 * 1000;
 
 export async function uploadRegistrationLogo(file) {
   if (!file) throw new Error("No logo file selected.");
@@ -138,56 +140,36 @@ export function flattenSectionsToFields(sections) {
   return flat;
 }
 
-export async function listRegistrationForms(maxItems = 50, forceRefresh = false, fullResync = false) {
-  const key = `forms_list_${maxItems}`;
-  if (fullResync) {
-    clearLocalCollection("registrationForms");
+export async function listRegistrationForms(maxItems = 100, forceRefresh = false, fullResync = false) {
+  const role = getActiveAdminRole() || "anon";
+  const activeDivId = getActiveDivisionId();
+  const key = `forms_list_${role}_${activeDivId}_${maxItems}`;
+
+  // Purge legacy localStorage snapshot so Super Admin & Division Admins always see newly created forms
+  clearLocalCollection("registrationForms");
+
+  if (forceRefresh || fullResync) {
     invalidateCache("forms_");
-  }
-  if (!forceRefresh && !fullResync) {
+  } else {
     const cached = getCached(key);
     if (cached) return cached;
   }
-  return dedupedRead(key, async () => {
-    const local = getLocalCollection("registrationForms");
-    let list;
-    const syncTime = Date.now();
 
-    if (local && local.lastSyncedAt > 0 && !fullResync) {
-      if (!forceRefresh) {
-        setCached(key, local.items, FORMS_CACHE_TTL_MS);
-        return local.items;
-      }
-      // Delta sync: fetch only updated/new forms
-      const qDelta = query(
-        collection(db, "registrationForms"),
-        where("updatedAt", ">", toFirestoreTimestamp(local.lastSyncedAt))
-      );
-      const snap = await getDocs(qDelta);
-      const delta = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list = mergeLocalCollectionDelta("registrationForms", delta, syncTime).sort(
-        (a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
-      );
-    } else {
-      const isOtherDivAdmin =
-        getActiveAdminRole() === "division_admin" && getActiveDivisionId() !== DIVISION_ID;
-      const q = isOtherDivAdmin
-        ? query(
-            collection(db, "registrationForms"),
-            where("divisionId", "==", getActiveDivisionId()),
-            limit(maxItems)
-          )
-        : query(
-            collection(db, "registrationForms"),
-            orderBy("createdAt", "desc"),
-            limit(maxItems)
-          );
-      const snap = await getDocs(q);
-      list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-      setLocalCollection("registrationForms", list, syncTime);
-    }
+  return dedupedRead(key, async () => {
+    const isOtherDivAdmin = role === "division_admin" && activeDivId !== DIVISION_ID;
+    const q = isOtherDivAdmin
+      ? query(
+          collection(db, "registrationForms"),
+          where("divisionId", "==", activeDivId),
+          limit(maxItems)
+        )
+      : query(collection(db, "registrationForms"), limit(maxItems));
+
+    const snap = await getDocs(q);
+    const getMs = (ts) => (ts?.toMillis ? ts.toMillis() : ts ? new Date(ts).getTime() || 0 : 0);
+    const list = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (getMs(b.createdAt) || getMs(b.updatedAt)) - (getMs(a.createdAt) || getMs(a.updatedAt)));
 
     setCached(key, list, FORMS_CACHE_TTL_MS);
     return list;
@@ -494,9 +476,55 @@ export async function duplicateRegistrationForm(formId, userUid = "") {
   return ref.id;
 }
 
+async function deleteSubcollectionBatched(formId, subcollectionName, onDoc) {
+  const colRef = collection(db, "registrationForms", formId, subcollectionName);
+  while (true) {
+    const snap = await getDocs(query(colRef, limit(400)));
+    if (snap.empty) break;
+    if (onDoc) {
+      for (const d of snap.docs) {
+        await onDoc(d.data());
+      }
+    }
+    const batch = writeBatch(db);
+    for (const d of snap.docs) {
+      batch.delete(d.ref);
+    }
+    await batch.commit();
+    if (snap.size < 400) break;
+  }
+}
+
 export async function deleteRegistrationForm(formId) {
-  await deleteDoc(doc(db, "registrationForms", formId));
+  const formRef = doc(db, "registrationForms", formId);
+  const formSnap = await getDoc(formRef);
+  const formData = formSnap.exists() ? formSnap.data() : null;
+
+  // Clean up submissions (and their exclusive uploaded files) + subcollections
+  const uploadPrefix = `public-uploads/${formId}/`;
+  await deleteSubcollectionBatched(formId, "submissions", async (subData) => {
+    if (!subData?.data || typeof subData.data !== "object") return;
+    for (const val of Object.values(subData.data)) {
+      if (val && typeof val === "object" && typeof val.path === "string" && val.path.startsWith(uploadPrefix)) {
+        await deleteObject(ref(storage, val.path)).catch(() => {});
+      }
+    }
+  });
+
+  for (const subCol of ["versions", "shards", "aggregates"]) {
+    await deleteSubcollectionBatched(formId, subCol).catch((err) => {
+      if (err?.code !== "permission-denied") throw err;
+    });
+  }
+
+  if (formData?.logoPath && String(formData.logoPath).startsWith("form-logos/")) {
+    await deleteObject(ref(storage, formData.logoPath)).catch(() => {});
+  }
+
+  await deleteDoc(formRef);
+  clearLocalCollection(`submissions_${formId}`);
   removeLocalCollectionItem("registrationForms", formId);
   invalidateCache("forms_");
+  invalidateCache(`aggregates_${formId}`);
   await auditAction("FORM_DELETE", "registrationForm", formId, {});
 }

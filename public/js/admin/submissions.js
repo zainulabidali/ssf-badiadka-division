@@ -37,7 +37,8 @@ export async function renderSubmissions(container, params = {}, navigate) {
       return;
     }
 
-    let selectedFormId = params.formId || forms[0].id;
+    const defaultForm = forms.find((f) => Number(f.submissionCount || 0) > 0) || forms[0];
+    let selectedFormId = params.formId || defaultForm.id;
     let currentForm = await getRegistrationForm(selectedFormId);
     let filters = { search: "", sectorId: "", unitId: "", classFilterValue: "" };
     let cursorStack = [];
@@ -45,13 +46,20 @@ export async function renderSubmissions(container, params = {}, navigate) {
     let pageData = { items: [], lastDoc: null, hasMore: false };
     let summary = null;
     let selectedIds = new Set();
+    let queryError = "";
 
     const loadPageOnly = async (resetPagination = true) => {
       if (resetPagination) {
         cursorStack = [];
         currentCursor = null;
       }
-      pageData = await fetchSubmissionsPage(selectedFormId, filters, currentCursor);
+      queryError = "";
+      try {
+        pageData = await fetchSubmissionsPage(selectedFormId, filters, currentCursor);
+      } catch (err) {
+        queryError = err.message || "Failed to load submissions.";
+        pageData = { items: [], lastDoc: null, hasMore: false };
+      }
     };
 
     const loadPageAndSummary = async (resetPagination = true) => {
@@ -59,12 +67,40 @@ export async function renderSubmissions(container, params = {}, navigate) {
         cursorStack = [];
         currentCursor = null;
       }
-      const [page, agg] = await Promise.all([
+      queryError = "";
+      const [pageRes, aggRes] = await Promise.allSettled([
         fetchSubmissionsPage(selectedFormId, filters, currentCursor),
         getFormAggregateSummary(selectedFormId),
       ]);
-      pageData = page;
-      summary = agg;
+      if (pageRes.status === "fulfilled") {
+        pageData = pageRes.value;
+      } else {
+        queryError = pageRes.reason?.message || "Failed to load submissions.";
+        pageData = { items: [], lastDoc: null, hasMore: false };
+      }
+      if (aggRes.status === "fulfilled") {
+        summary = aggRes.value;
+      } else if (!queryError) {
+        queryError = aggRes.reason?.message || "Failed to load submission summary.";
+      }
+
+      // Guard against stale localStorage summary when live page 1 (unfiltered) has 0 docs
+      const hasActiveFilters = Boolean(
+        filters.search || filters.sectorId || filters.unitId || filters.classFilterValue
+      );
+      if (
+        !queryError &&
+        !hasActiveFilters &&
+        !currentCursor &&
+        pageData.items.length === 0 &&
+        Number(summary?.total || 0) > 0
+      ) {
+        try {
+          summary = await syncFormAggregates(selectedFormId, true);
+        } catch {
+          // Keep existing summary if resync fails
+        }
+      }
     };
 
     await loadPageAndSummary(true);
@@ -183,6 +219,12 @@ export async function renderSubmissions(container, params = {}, navigate) {
             <button class="btn btn-sm btn-outline-secondary" id="sub-bulk-clear-btn">Clear Selection</button>
           </div>
         </div>
+
+        ${
+          queryError
+            ? `<div class="alert alert-danger small mb-3" role="alert"><strong>Error loading submissions:</strong> ${esc(queryError)}</div>`
+            : ""
+        }
 
         <div class="card">
           <div class="table-responsive">
@@ -303,8 +345,9 @@ export async function renderSubmissions(container, params = {}, navigate) {
       document.getElementById("sub-sync-counts-btn")?.addEventListener("click", async (e) => {
         e.target.disabled = true;
         try {
-          summary = await syncFormAggregates(selectedFormId, Boolean(e.shiftKey));
-          showToast(e.shiftKey ? "Full resync completed." : "Live counts synced.");
+          summary = await syncFormAggregates(selectedFormId, true);
+          await loadPageOnly(true);
+          showToast("Live counts synced from Firestore.");
           render();
         } catch (err) {
           showToast(err.message, "error");
@@ -502,9 +545,12 @@ export async function renderSubmissions(container, params = {}, navigate) {
         if (!activeSub) return;
         try {
           await performSubmissionAction(selectedFormId, activeSub.id, action, updates);
+          if (action === "delete") {
+            selectedIds.delete(activeSub.id);
+          }
           showToast(`Submission ${action} completed.`);
           modal.hide();
-          await loadPageAndSummary(false);
+          await loadPageAndSummary(action === "delete");
           render();
         } catch (err) {
           showToast(err.message, "error");

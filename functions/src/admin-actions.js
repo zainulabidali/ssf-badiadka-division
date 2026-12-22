@@ -17,6 +17,7 @@ exports.adminSubmissionAction = onCall({ region: "asia-south1" }, async (request
   const subRef = formRef.collection("submissions").doc(String(submissionId));
   const shardRef = formRef.collection("shards").doc(String(Math.floor(Math.random() * SHARD_COUNT)));
 
+  let deletedSubmissionData = null;
   await db.runTransaction(async (tx) => {
     const subSnap = await tx.get(subRef);
     if (!subSnap.exists) {
@@ -26,6 +27,7 @@ exports.adminSubmissionAction = onCall({ region: "asia-south1" }, async (request
     const now = admin.firestore.FieldValue.serverTimestamp();
 
     if (action === "delete") {
+      deletedSubmissionData = current;
       tx.delete(subRef);
       const dec = {
         total: admin.firestore.FieldValue.increment(-1),
@@ -81,6 +83,16 @@ exports.adminSubmissionAction = onCall({ region: "asia-south1" }, async (request
     patch.editHistory = admin.firestore.FieldValue.arrayUnion(historyEntry);
     tx.update(subRef, patch);
   });
+
+  if (action === "delete" && deletedSubmissionData?.data) {
+    const bucket = admin.storage().bucket();
+    const prefix = `public-uploads/${String(formId)}/`;
+    for (const val of Object.values(deletedSubmissionData.data)) {
+      if (val && typeof val === "object" && typeof val.path === "string" && val.path.startsWith(prefix)) {
+        await bucket.file(val.path).delete({ ignoreNotFound: true }).catch(() => {});
+      }
+    }
+  }
 
   await logAudit(actor, `SUBMISSION_${action.toUpperCase()}`, "submission", submissionId, {
     formId,

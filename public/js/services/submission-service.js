@@ -1,4 +1,5 @@
-import { CLOUD_FUNCTIONS_ENABLED } from "../config/firebase-config.js";
+import { ref, deleteObject } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
+import { CLOUD_FUNCTIONS_ENABLED, storage } from "../config/firebase-config.js";
 import {
   getCached,
   setCached,
@@ -72,7 +73,36 @@ export async function fetchSubmissionsPage(formId, filters = {}, cursorDoc = nul
   }
   constraints.push(limit(PAGE_SIZE + 1));
 
-  const snap = await getDocs(query(colRef, ...constraints));
+  let snap = await getDocs(query(colRef, ...constraints));
+
+  // Fallback: if page 1 with orderBy("submittedAt") is empty (e.g. docs missing submittedAt),
+  // query without orderBy and sort in memory so valid submissions are never hidden.
+  if (snap.empty && !cursorDoc && !searchTerm) {
+    const baseConstraints = [];
+    if (filters.sectorId) baseConstraints.push(where("sectorId", "==", filters.sectorId));
+    if (filters.unitId) baseConstraints.push(where("unitId", "==", filters.unitId));
+    if (filters.classFilterValue) baseConstraints.push(where("classFilterValue", "==", filters.classFilterValue));
+    if (filters.status) baseConstraints.push(where("status", "==", filters.status));
+    baseConstraints.push(limit(PAGE_SIZE + 1));
+
+    const fallbackSnap = await getDocs(query(colRef, ...baseConstraints));
+    if (!fallbackSnap.empty) {
+      const getMs = (ts) => (ts?.toMillis ? ts.toMillis() : ts ? new Date(ts).getTime() || 0 : 0);
+      const sortedDocs = [...fallbackSnap.docs].sort((a, b) => {
+        const da = a.data() || {};
+        const dbData = b.data() || {};
+        return (getMs(dbData.submittedAt) || getMs(dbData.createdAt)) - (getMs(da.submittedAt) || getMs(da.createdAt));
+      });
+      const hasMore = sortedDocs.length > PAGE_SIZE;
+      const docs = hasMore ? sortedDocs.slice(0, PAGE_SIZE) : sortedDocs;
+      return {
+        items: docs.map((d) => ({ id: d.id, ...d.data() })),
+        lastDoc: docs.length > 0 ? docs[docs.length - 1] : null,
+        hasMore,
+      };
+    }
+  }
+
   const hasMore = snap.docs.length > PAGE_SIZE;
   const docs = hasMore ? snap.docs.slice(0, PAGE_SIZE) : snap.docs;
 
@@ -90,10 +120,22 @@ export async function performSubmissionAction(formId, submissionId, action, upda
 
   const subRef = doc(db, "registrationForms", formId, "submissions", submissionId);
   if (action === "delete") {
+    const subSnap = await getDoc(subRef);
+    const subData = subSnap.exists() ? subSnap.data() : null;
+    if (subData?.data && typeof subData.data === "object") {
+      const uploadPrefix = `public-uploads/${formId}/`;
+      for (const val of Object.values(subData.data)) {
+        if (val && typeof val === "object" && typeof val.path === "string" && val.path.startsWith(uploadPrefix)) {
+          await deleteObject(ref(storage, val.path)).catch(() => {});
+        }
+      }
+    }
+
     await deleteDoc(subRef);
     removeLocalCollectionItem(`submissions_${formId}`, submissionId);
     invalidateCache(`aggregates_${formId}`);
-    await syncFormAggregates(formId);
+    invalidateCache("forms_");
+    await syncFormAggregates(formId, true);
     return { ok: true };
   }
 
@@ -213,7 +255,7 @@ export async function syncFormAggregates(formId, fullResync = false) {
     } else {
       let lastDoc = null;
       while (true) {
-        const constraints = [orderBy("submittedAt", "desc"), limit(500)];
+        const constraints = [limit(500)];
         if (lastDoc) constraints.push(startAfter(lastDoc));
         const snap = await getDocs(query(colRef, ...constraints));
         if (snap.empty) break;
