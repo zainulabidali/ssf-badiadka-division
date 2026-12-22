@@ -1,5 +1,5 @@
 import { DIVISION_ID } from "../config/firebase-config.js";
-import { getActiveAdminRole, getActiveDivisionId } from "../core/auth.js";
+import { getActiveAdminRole, getActiveDivisionId } from "../core/session-state.js";
 import {
   getCached,
   setCached,

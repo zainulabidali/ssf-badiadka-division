@@ -4,7 +4,7 @@ import {
   getDownloadURL,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 import { storage, DIVISION_ID } from "../config/firebase-config.js";
-import { getActiveAdminRole, getActiveDivisionId } from "../core/auth.js";
+import { getActiveAdminRole, getActiveDivisionId } from "../core/session-state.js";
 import {
   getCached,
   setCached,
@@ -214,35 +214,47 @@ export async function getRegistrationForm(formId, forceRefresh = false) {
  * Returns forms with status `'published'` or `'closed'` so the public page
  * can show a clear "Closed" message instead of "Not Found".
  */
-export async function getPublicFormBySlugOrId(slugOrId) {
+export async function getPublicFormBySlugOrId(slugOrId, forceRefresh = false) {
   const clean = String(slugOrId || "").trim();
   if (!clean) return null;
 
-  const q = query(
-    collection(db, "registrationForms"),
-    where("slug", "==", clean),
-    where("status", "in", ["published", "closed"]),
-    limit(1)
-  );
-  const snap = await getDocs(q);
-  if (!snap.empty) {
-    const d = snap.docs[0];
-    return { id: d.id, ...d.data() };
+  const cacheKey = `public_form_${clean}`;
+  if (!forceRefresh) {
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
   }
 
-  // Fallback: check if caller passed the Firestore document ID directly
-  try {
-    const byId = await getDoc(doc(db, "registrationForms", clean));
-    if (byId.exists()) {
-      const data = byId.data();
-      if (["published", "closed"].includes(data.status)) {
-        return { id: byId.id, ...data };
-      }
+  return dedupedRead(cacheKey, async () => {
+    const q = query(
+      collection(db, "registrationForms"),
+      where("slug", "==", clean),
+      where("status", "in", ["published", "closed"]),
+      limit(1)
+    );
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const d = snap.docs[0];
+      const item = { id: d.id, ...d.data() };
+      setCached(cacheKey, item, FORMS_CACHE_TTL_MS);
+      return item;
     }
-  } catch {
-    // Ignore permission-denied on draft/non-existent IDs for unauthenticated public users
-  }
-  return null;
+
+    // Fallback: check if caller passed the Firestore document ID directly
+    try {
+      const byId = await getDoc(doc(db, "registrationForms", clean));
+      if (byId.exists()) {
+        const data = byId.data();
+        if (["published", "closed"].includes(data.status)) {
+          const item = { id: byId.id, ...data };
+          setCached(cacheKey, item, FORMS_CACHE_TTL_MS);
+          return item;
+        }
+      }
+    } catch {
+      // Ignore permission-denied on draft/non-existent IDs for unauthenticated public users
+    }
+    return null;
+  });
 }
 
 // Keep alias for any callers

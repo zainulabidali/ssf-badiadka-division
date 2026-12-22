@@ -45,6 +45,16 @@ async function fetchUnitsByIds(unitIds) {
   return results.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function withTimeout(promise, ms = 12000, message = "Request timed out. Please check your internet connection and retry.") {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function init() {
   const slugOrId = getSlugFromLocation();
   if (!slugOrId) {
@@ -53,10 +63,15 @@ async function init() {
   }
 
   try {
-    const [division, form] = await Promise.all([
-      getDivisionInfo(),
-      getPublicFormBySlugOrId(slugOrId),
-    ]);
+    // Fetch division info, form config, and active sectors in a single parallel batch
+    const [division, form, allSectors] = await withTimeout(
+      Promise.all([
+        getDivisionInfo(),
+        getPublicFormBySlugOrId(slugOrId),
+        getActiveSectors(),
+      ]),
+      12000
+    );
 
     if (!form) {
       renderMessage(
@@ -86,15 +101,10 @@ async function init() {
     let allowedUnits = [];
 
     if (form.scopeType === "selected_units") {
-      const [fetchedUnits, allSectors] = await Promise.all([
-        fetchUnitsByIds(form.allowedUnitIds || []),
-        getActiveSectors(),
-      ]);
-      allowedUnits = fetchedUnits;
+      allowedUnits = await withTimeout(fetchUnitsByIds(form.allowedUnitIds || []), 10000);
       const sectorIds = new Set(allowedUnits.map((u) => u.sectorId));
       allowedSectors = allSectors.filter((s) => sectorIds.has(s.id));
     } else {
-      const allSectors = await getActiveSectors();
       allowedSectors =
         form.scopeType === "selected_sectors"
           ? allSectors.filter((s) => (form.allowedSectorIds || []).includes(s.id))
@@ -111,18 +121,36 @@ async function init() {
       isLocked,
     });
   } catch (err) {
-    renderMessage("Unable to Load Form", err.message || "Please try again in a moment.");
+    renderMessage(
+      "Unable to Load Form",
+      err.message || "Please check your connection and try again.",
+      true
+    );
   }
 }
 
-function renderMessage(title, text) {
+function renderMessage(title, text, showRetry = false) {
   appEl.innerHTML = `
-    <div class="card public-header p-4 text-center">
+    <div class="card public-card public-header p-4 text-center">
       <div class="small text-uppercase fw-semibold text-brand mb-1">BADIADKA Division</div>
       <h1 class="h4 classic-heading fw-bold mb-2">${esc(title)}</h1>
       <p class="text-muted mb-0">${esc(text)}</p>
+      ${
+        showRetry
+          ? `<div class="mt-3"><button type="button" class="btn btn-primary btn-sm px-4" id="pub-retry-btn">Retry</button></div>`
+          : ""
+      }
     </div>
   `;
+  document.getElementById("pub-retry-btn")?.addEventListener("click", () => {
+    appEl.innerHTML = `
+      <div class="card public-card public-header p-4 text-center text-muted">
+        <div class="spinner-border spinner-border-sm mx-auto mb-2" role="status"></div>
+        <div class="small">Loading registration form...</div>
+      </div>
+    `;
+    init();
+  });
 }
 
 function generateLocalRegNumber() {
@@ -245,7 +273,7 @@ function renderForm({
 
   appEl.innerHTML = `
     <div class="card public-card public-header p-4 mb-3">
-      ${logoSrc ? `<img src="${esc(logoSrc)}" alt="${esc(form.title)}" class="public-logo" />` : ""}
+      ${logoSrc ? `<img src="${esc(logoSrc)}" alt="${esc(form.title)}" class="public-logo" decoding="async" />` : ""}
       <div>
         <span class="public-division-badge">${esc(division.name)}</span>
       </div>

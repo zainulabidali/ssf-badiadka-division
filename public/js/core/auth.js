@@ -8,19 +8,12 @@ import {
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getCached, setCached, invalidateCache, clearLocalCollection } from "./cache.js";
 import { auth, db, DIVISION_ID } from "../config/firebase-config.js";
+import { setActiveSessionState, getActiveAdminRole, getActiveDivisionId } from "./session-state.js";
+
+export { getActiveAdminRole, getActiveDivisionId };
 
 const ALLOWED_ADMIN_ROLES = ["super_admin", "division_admin"];
 const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
-
-let activeSessionState = { role: null, divisionId: DIVISION_ID };
-
-export function getActiveAdminRole() {
-  return activeSessionState.role;
-}
-
-export function getActiveDivisionId() {
-  return activeSessionState.divisionId || DIVISION_ID;
-}
 
 export function formatAuthError(err) {
   const code = err?.code || "";
@@ -143,7 +136,7 @@ export async function loginAdmin(email, password) {
 }
 
 export async function logoutAdmin() {
-  activeSessionState = { role: null, divisionId: DIVISION_ID };
+  setActiveSessionState({ role: null, divisionId: DIVISION_ID });
   invalidateCache("admin_role_");
   invalidateCache("division_info");
   invalidateCache("division_ensured");
@@ -159,30 +152,31 @@ export async function logoutAdmin() {
 export function watchAdminAuth(callback) {
   return onAuthStateChanged(auth, async (user) => {
     if (!user) {
-      activeSessionState = { role: null, divisionId: DIVISION_ID };
+      setActiveSessionState({ role: null, divisionId: DIVISION_ID });
       callback(null);
       return;
     }
     try {
       const resolved = await resolveAdminRole(user, false);
       if (!resolved || resolved.errorCode) {
-        activeSessionState = { role: null, divisionId: DIVISION_ID };
+        setActiveSessionState({ role: null, divisionId: DIVISION_ID });
         const code = resolved?.errorCode || "role-unauthorized";
         callback({ unauthorized: true, user, code, message: formatAuthError({ code }) });
         return;
       }
-      activeSessionState = {
+      const divId = resolved.divisionId || DIVISION_ID;
+      setActiveSessionState({
         role: resolved.role,
-        divisionId: resolved.divisionId || DIVISION_ID,
-      };
+        divisionId: divId,
+      });
       callback({
         user,
         role: resolved.role,
-        divisionId: activeSessionState.divisionId,
+        divisionId: divId,
         claims: resolved.claims,
       });
     } catch (err) {
-      activeSessionState = { role: null, divisionId: DIVISION_ID };
+      setActiveSessionState({ role: null, divisionId: DIVISION_ID });
       callback({
         unauthorized: true,
         user,
