@@ -32,6 +32,8 @@ export async function getSubmissionsForExport(
     if (sectorId && s.sectorId !== sectorId) return false;
     if (unitId && s.unitId !== unitId) return false;
     if (statusFilter === "approved" && s.status !== "approved") return false;
+    if (statusFilter === "pending" && s.status !== "pending") return false;
+    if (statusFilter === "rejected" && s.status !== "rejected") return false;
     if (statusFilter === "active" && s.status === "rejected") return false;
     return true;
   });
@@ -189,12 +191,42 @@ export function buildSignatureSheetHtml({
     year: "numeric",
   });
 
+  const fields = Array.isArray(form?.fields) ? form.fields : [];
+  const classField = fields.find((f) => /^(class|grade|category|std|standard)$/i.test((f.label || "").trim()));
+  const phoneFields = fields.filter(
+    (f) => f.type === "phone" || /mobile|phone|whatsapp|contact/i.test(f.label || "")
+  );
+
+  const resolveClassAndMobile = (s) => {
+    const rawClass = s.classFilterValue || (classField ? s.data?.[classField.id] : "") || "";
+    const classVal = String(rawClass || "").trim();
+
+    let mobileVal = "";
+    for (const pf of phoneFields) {
+      const candidate = String(s.data?.[pf.id] || "").trim();
+      const digits = candidate.replace(/\D/g, "");
+      if (digits.length >= 7 && !/^0+$/.test(digits)) {
+        mobileVal = candidate;
+        break;
+      }
+    }
+    if (!mobileVal) {
+      const fallback = String(s.mobileNumber || "").trim();
+      const digits = fallback.replace(/\D/g, "");
+      if (digits.length >= 7 && !/^0+$/.test(digits)) {
+        mobileVal = fallback;
+      }
+    }
+
+    return [classVal, mobileVal].filter(Boolean).join(" · ") || "—";
+  };
+
   const sectionsHtml = groups
     .map((grp, gIdx) => {
       const colCount = grp.showUnitCol ? 6 : 5;
       const rowsHtml = grp.rows
         .map((s, idx) => {
-          const classOrMobile = [s.classFilterValue, s.mobileNumber].filter(Boolean).join(" · ") || "—";
+          const classOrMobile = resolveClassAndMobile(s);
           return `
             <tr>
               <td class="col-sl">${idx + 1}</td>
@@ -559,4 +591,122 @@ export function buildWhatsAppReportMessage({
     "",
     `*Total Registered: ${uniqueItems.length}*`,
   ].join("\n");
+}
+
+/**
+ * Extracts category/class rows from a form definition and aggregate byClass map,
+ * ensuring all configured options appear (including 0-count entries), sorted descending.
+ */
+export function buildCategoryCountRows(form, byClass = {}) {
+  const countsMap = new Map();
+
+  for (const [k, v] of Object.entries(byClass || {})) {
+    const label = String(k || "").trim();
+    if (!label) continue;
+    countsMap.set(label, Number(v || 0));
+  }
+
+  const fields = Array.isArray(form?.fields) ? form.fields : [];
+  for (const f of fields) {
+    if (/^(class|grade|category)$/i.test((f.label || "").trim()) && Array.isArray(f.options)) {
+      for (const opt of f.options) {
+        const label = String(opt || "").trim();
+        if (label && !countsMap.has(label)) {
+          countsMap.set(label, 0);
+        }
+      }
+      break;
+    }
+  }
+
+  return Array.from(countsMap.entries())
+    .map(([name, count]) => ({ name, count: Number(count || 0) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/**
+ * Formats a privacy-safe, counts-only WhatsApp summary message.
+ * NEVER includes individual participant names, phone numbers, or personal data.
+ */
+export function buildWhatsAppCountSummaryMessage({
+  formTitle = "REGISTRATION",
+  scopeType = "sector",
+  scopeSubtitle = "",
+  rows = [],
+  totalCount = null,
+}) {
+  const upperForm = (formTitle || "REGISTRATION").trim().toUpperCase();
+  const subtitleMap = {
+    sector: "REGISTRATION",
+    unit: scopeSubtitle ? `UNIT-WISE REGISTRATION (${scopeSubtitle.trim().toUpperCase()})` : "UNIT-WISE REGISTRATION",
+    category: "CATEGORY-WISE REGISTRATION",
+  };
+  const headerSubtitle = subtitleMap[scopeType] || "REGISTRATION";
+
+  const sorted = [...rows]
+    .map((r) => ({
+      name: String(r.name || "").trim(),
+      count: Math.max(0, Number(r.count || 0)),
+    }))
+    .filter((r) => r.name.length > 0)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  const TAG_ICON = "\u{1F3F7}\uFE0F";
+  const TOP_ICON = "\u{1F51D}";
+  const ALERT_ICON = "\u2757";
+  const COPYRIGHT_ICON = "\u00A9\uFE0F";
+
+  const lines = sorted.map((item, idx) => {
+    const padded = String(item.count).padStart(2, "0");
+    let badge = "";
+    if (idx === 0 && item.count > 0) {
+      badge = ` ${TOP_ICON}`;
+    } else if (item.count <= 2) {
+      badge = ` ${ALERT_ICON}`;
+    }
+    return `${TAG_ICON} ${item.name.toUpperCase()} - ${padded}${badge}`;
+  });
+
+  const computedTotal = sorted.reduce((acc, r) => acc + r.count, 0);
+  const resolvedTotal =
+    totalCount !== null && totalCount !== undefined ? Math.max(0, Number(totalCount)) : computedTotal;
+  const paddedTotal = String(resolvedTotal).padStart(2, "0");
+
+  return [
+    `*${upperForm}*`,
+    `*${headerSubtitle}*`,
+    "",
+    ...(lines.length > 0 ? lines : ["No items available."]),
+    "",
+    `TOTAL - ${paddedTotal}`,
+    "",
+    `${COPYRIGHT_ICON} SMILE BADIADKA`,
+  ].join("\n");
+}
+
+/**
+ * Opens WhatsApp with the given message when within safe URI length limits.
+ * For long messages (e.g. 50+ units) that exceed Windows/WhatsApp URI limits and
+ * corrupt multi-byte UTF-8 emojis, copies the clean UTF-8 text to clipboard instead.
+ */
+export async function shareTextToWhatsApp(message) {
+  const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+  if (url.length <= 1800) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return { mode: "url" };
+  }
+
+  try {
+    await navigator.clipboard.writeText(message);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = message;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  return { mode: "clipboard" };
 }
