@@ -1,7 +1,7 @@
 import { ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 import { storage, SUBMIT_ENDPOINT, CLOUD_FUNCTIONS_ENABLED, getAppCheckHeader } from "../config/firebase-config.js";
 import { getDivisionInfo, getActiveSectors, getActiveUnitsBySector } from "../services/org-service.js";
-import { getPublicFormBySlugOrId, normalizeFormSections } from "../services/form-service.js";
+import { getPublicFormBySlugOrId, normalizeFormSections, getSafeRedirectUrl } from "../services/form-service.js";
 import {
   db,
   collection,
@@ -488,6 +488,14 @@ function renderForm({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      }
+
+      const safeRedirectUrl = getSafeRedirectUrl(form.redirectUrl);
+      if (safeRedirectUrl) {
+        const textSpan = submitBtn.querySelector(".send-btn-text");
+        if (textSpan) textSpan.textContent = "Redirecting...";
+        window.location.replace(safeRedirectUrl);
+        return;
       }
 
       appEl.innerHTML = `

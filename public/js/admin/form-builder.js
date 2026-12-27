@@ -42,6 +42,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           title: existingForm.title || "",
           slug: existingForm.slug || "",
           instructions: existingForm.instructions || "",
+          redirectUrl: existingForm.redirectUrl || "",
           logoUrl: existingForm.logoUrl || "",
           logoPath: existingForm.logoPath || "",
           scopeType: existingForm.scopeType || "all_sectors",
@@ -57,6 +58,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           title: "",
           slug: "",
           instructions: "",
+          redirectUrl: "",
           logoUrl: "",
           logoPath: "",
           scopeType: "all_sectors",
@@ -141,6 +143,11 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
               <div class="mb-3">
                 <label class="form-label small fw-semibold" for="fb-instructions">Registration Instructions</label>
                 <textarea class="form-control form-control-sm" id="fb-instructions" rows="2" placeholder="Optional instructions shown at the top of the public form">${esc(state.instructions)}</textarea>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-semibold" for="fb-redirect-url">After Submission Redirect URL (Optional)</label>
+                <input type="url" class="form-control form-control-sm" id="fb-redirect-url" value="${esc(state.redirectUrl)}" placeholder="https://chat.whatsapp.com/... or https://example.com" />
+                <div class="form-text">Optional. Redirects applicants here (e.g. WhatsApp group link) after submitting.</div>
               </div>
               <div class="mb-3">
                 <label class="form-label small fw-semibold">Registration Logo (Optional)</label>
@@ -427,6 +434,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
       state.title = document.getElementById("fb-title")?.value || "";
       state.slug = document.getElementById("fb-slug")?.value || "";
       state.instructions = document.getElementById("fb-instructions")?.value || "";
+      state.redirectUrl = document.getElementById("fb-redirect-url")?.value || "";
       state.scopeType = document.getElementById("fb-scope")?.value || "all_sectors";
       state.organizationPosition =
         document.getElementById("fb-org-position")?.value === "bottom" ? "bottom" : "top";
@@ -461,6 +469,10 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
 
       document.getElementById("fb-slug")?.addEventListener("input", (e) => {
         e.target.dataset.touched = "1";
+      });
+
+      document.getElementById("fb-redirect-url")?.addEventListener("input", (e) => {
+        state.redirectUrl = e.target.value;
       });
 
       document.getElementById("fb-scope")?.addEventListener("change", () => {

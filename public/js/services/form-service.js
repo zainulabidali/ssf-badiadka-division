@@ -56,6 +56,20 @@ export async function uploadRegistrationLogo(file) {
   const logoUrl = await getDownloadURL(storageRef);
   return { logoUrl, logoPath };
 }
+export function getSafeRedirectUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname) {
+      return parsed.href;
+    }
+  } catch {
+    // Invalid URL
+  }
+  return null;
+}
+
 export function slugify(text) {
   return String(text || "")
     .toLowerCase()
@@ -262,6 +276,10 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
 
   const scopeType = formData.scopeType || "all_sectors";
   const organizationPosition = formData.organizationPosition === "bottom" ? "bottom" : "top";
+  const redirectUrl = getSafeRedirectUrl(formData.redirectUrl);
+  if (redirectUrl === null) {
+    throw new Error("After Submission Redirect URL must be a valid http:// or https:// URL.");
+  }
   const allowedSectorIds = scopeType === "selected_sectors" ? formData.allowedSectorIds || [] : [];
   const allowedUnitIds = scopeType === "selected_units" ? formData.allowedUnitIds || [] : [];
 
@@ -293,6 +311,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       slug,
       divisionId: formData.divisionId || getActiveDivisionId(),
       instructions: String(formData.instructions || "").trim(),
+      redirectUrl,
       logoUrl: String(formData.logoUrl || "").trim(),
       logoPath: String(formData.logoPath || "").trim(),
       status,
@@ -316,6 +335,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         version: 1,
         title,
         instructions: docPayload.instructions,
+        redirectUrl,
         logoUrl: docPayload.logoUrl,
         logoPath: docPayload.logoPath,
         scopeType,
@@ -352,6 +372,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     title,
     slug,
     instructions: String(formData.instructions || "").trim(),
+    redirectUrl,
     logoUrl: String(formData.logoUrl || "").trim(),
     logoPath: String(formData.logoPath || "").trim(),
     status: nextStatus,
@@ -371,6 +392,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       version: nextVersion,
       title,
       instructions: String(formData.instructions || "").trim(),
+      redirectUrl,
       logoUrl: String(formData.logoUrl || "").trim(),
       logoPath: String(formData.logoPath || "").trim(),
       scopeType,
@@ -394,6 +416,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         title,
         slug,
         instructions: String(formData.instructions || "").trim(),
+        redirectUrl,
         logoUrl: String(formData.logoUrl || "").trim(),
         logoPath: String(formData.logoPath || "").trim(),
         status: nextStatus,
@@ -446,6 +469,7 @@ export async function duplicateRegistrationForm(formId, userUid = "") {
     title: newTitle,
     slug: newSlug,
     instructions: source.instructions || "",
+    redirectUrl: source.redirectUrl || "",
     logoUrl: source.logoUrl || "",
     logoPath: source.logoPath || "",
     status: "draft",
