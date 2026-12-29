@@ -6,6 +6,8 @@ import {
   slugify,
 } from "../services/form-service.js";
 import { getActiveSectors, getAllUnits } from "../services/org-service.js";
+import { createDefaultEPassConfig, normalizeEPassConfig } from "../services/epass-service.js";
+import { mountEPassEditor } from "./epass-editor.js";
 import { esc, showToast, renderLoading, renderError } from "../core/ui.js";
 
 const FIELD_TYPES = [
@@ -52,6 +54,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           sections: normalizeFormSections(existingForm),
           status: existingForm.status || "draft",
           currentVersion: existingForm.currentVersion || 1,
+          ePassConfig: normalizeEPassConfig(existingForm.settings?.ePass),
         }
       : {
           id: null,
@@ -96,6 +99,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           ],
           status: "draft",
           currentVersion: 1,
+          ePassConfig: createDefaultEPassConfig(),
         };
 
     let pendingLogoFile = null;
@@ -328,6 +332,9 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
             </div>
           </div>
         </div>
+
+        <!-- Optional E-Pass Customization Section -->
+        <div id="fb-epass-editor-mount"></div>
 
         <!-- Section Editor Modal -->
         <div class="modal fade" id="sectionModal" tabindex="-1">
@@ -1294,7 +1301,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
         previewModal.show();
       });
 
-      const handleSave = async (publish) => {
+      const handleSave = async (publish, stayOnPage = false) => {
         syncTopInputs();
         const btn = document.getElementById(publish ? "fb-publish-btn" : "fb-save-draft-btn");
         if (btn) btn.disabled = true;
@@ -1309,8 +1316,16 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
           }
           const id = await saveRegistrationForm(state, publish, currentUser?.uid || "");
           state.id = id;
-          showToast(publish ? "Registration form published." : "Draft saved.");
-          navigate("registrations");
+          showToast(
+            stayOnPage
+              ? "E-Pass template & form saved."
+              : publish
+                ? "Registration form published."
+                : "Draft saved."
+          );
+          if (!stayOnPage) {
+            navigate("registrations");
+          }
         } catch (err) {
           showToast(err.message, "error");
         } finally {
@@ -1320,6 +1335,12 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
 
       document.getElementById("fb-save-draft-btn")?.addEventListener("click", () => handleSave(false));
       document.getElementById("fb-publish-btn")?.addEventListener("click", () => handleSave(true));
+
+      mountEPassEditor(document.getElementById("fb-epass-editor-mount"), {
+        formState: state,
+        getFormFields: getAllFieldsFlat,
+        onSaveTemplate: () => handleSave(state.status === "published", true),
+      });
     };
 
     render();

@@ -236,3 +236,100 @@
     transform: scale(1);
   }
 }
+
+/* Upgraded Registration Success Page */
+.success-hero-card {
+  border-top: 5px solid #10b981;
+  padding: 2rem 1.25rem;
+  background: linear-gradient(180deg, #ffffff 0%, #fafafb 100%);
+}
+
+@media (min-width: 768px) {
+  .success-hero-card {
+    padding: 2.5rem 2.25rem;
+  }
+}
+
+.success-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background-color: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+}
+
+.success-participant-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.65rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.85rem;
+  color: #334155;
+}
+
+.success-reg-card {
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border: 1.5px dashed #c4b5fd;
+  border-radius: 0.9rem;
+  padding: 1.15rem 1rem;
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.success-reg-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6d28d9;
+}
+
+.success-reg-code {
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: #4c1d95;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+
+@media (min-width: 768px) {
+  .success-reg-code {
+    font-size: 1.9rem;
+  }
+}
+
+.success-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 380px;
+  margin: 0 auto;
+}
+
+.success-action-btn {
+  min-height: 46px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  border-radius: 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.success-action-btn:active {
+  transform: scale(0.98);
+}

@@ -14,6 +14,7 @@ import {
   deleteDoc,
   serverTimestamp,
   writeBatch,
+  runTransaction,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-functions.js";
 import { db, functions, CLOUD_FUNCTIONS_ENABLED } from "../config/firebase-config.js";
@@ -62,4 +63,5 @@ export {
   deleteDoc,
   serverTimestamp,
   writeBatch,
+  runTransaction,
 };

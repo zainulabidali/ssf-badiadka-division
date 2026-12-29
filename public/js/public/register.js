@@ -1,7 +1,19 @@
 import { ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
-import { storage, SUBMIT_ENDPOINT, CLOUD_FUNCTIONS_ENABLED, getAppCheckHeader } from "../config/firebase-config.js";
+import {
+  storage,
+  SUBMIT_ENDPOINT,
+  CLOUD_FUNCTIONS_ENABLED,
+  FUNCTIONS_REGION,
+  firebaseConfig,
+  getAppCheckHeader,
+} from "../config/firebase-config.js";
 import { getDivisionInfo, getActiveSectors, getActiveUnitsBySector } from "../services/org-service.js";
 import { getPublicFormBySlugOrId, normalizeFormSections, getSafeRedirectUrl } from "../services/form-service.js";
+import {
+  downloadSingleEPassPng,
+  saveLocalEPassReceipt,
+  findLocalEPassReceipt,
+} from "../services/epass-service.js";
 import {
   db,
   collection,
@@ -64,7 +76,7 @@ async function init() {
 
   try {
     // Fetch division info, form config, and active sectors in a single parallel batch
-    const [division, form, allSectors] = await withTimeout(
+    let [division, form, allSectors] = await withTimeout(
       Promise.all([
         getDivisionInfo(),
         getPublicFormBySlugOrId(slugOrId),
@@ -72,6 +84,10 @@ async function init() {
       ]),
       12000
     );
+
+    if (form?.settings?.ePass?.enabled && !form?.settings?.ePass?.templateDataUrl) {
+      form = (await getPublicFormBySlugOrId(slugOrId, true)) || form;
+    }
 
     if (!form) {
       renderMessage(
@@ -208,6 +224,8 @@ function renderForm({
 
   const logoSrc = form.logoUrl || division.logoUrl || "";
   const orgPosition = form.organizationPosition === "bottom" ? "bottom" : "top";
+  const ePassCfg = form.settings?.ePass;
+  const hasEPass = Boolean(ePassCfg?.enabled && ePassCfg?.templateUrl);
 
   const orgSectionHtml = `
     <div id="pub-org-section" class="${orgPosition === "bottom" ? "pub-section-block" : ""}">
@@ -279,6 +297,15 @@ function renderForm({
       </div>
       <h1 class="public-title">${esc(form.title)}</h1>
       ${form.instructions ? `<p class="text-muted small mb-0 mt-2 mx-auto" style="max-width: 560px;">${esc(form.instructions)}</p>` : ""}
+      ${
+        hasEPass
+          ? `<div class="mt-3">
+              <button type="button" class="btn btn-sm btn-outline-primary" id="pub-open-epass-lookup">
+                Already Registered? Re-download E-Pass
+              </button>
+            </div>`
+          : ""
+      }
     </div>
 
     <form id="public-reg-form" class="card public-card p-3 p-md-4" novalidate>
@@ -296,6 +323,23 @@ function renderForm({
 
   const sectorSel = document.getElementById("pub-sector");
   const unitSel = document.getElementById("pub-unit");
+
+  document.getElementById("pub-open-epass-lookup")?.addEventListener("click", () => {
+    renderEPassRetrievalView({
+      division,
+      form,
+      onBack: () =>
+        renderForm({
+          division,
+          form,
+          allowedSectors,
+          allowedUnits,
+          preSectorId,
+          preUnitId,
+          isLocked,
+        }),
+    });
+  });
 
   const loadUnitsForSector = async (sectorId, selectedUnit = "") => {
     if (!unitSel || isUnitMode) return;
@@ -428,6 +472,13 @@ function renderForm({
 
       let regNumber = "";
       let submittedViaCloudFunction = false;
+      const resolvedSectorName =
+        allowedSectors.find((s) => s.id === sectorId)?.name ||
+        unitSel?.options?.[unitSel.selectedIndex]?.dataset?.sectorName ||
+        "";
+      const resolvedUnitName =
+        unitSel?.options?.[unitSel.selectedIndex]?.textContent?.split(" (")[0] || "";
+      const applicantSummary = extractApplicantSummary(allFields, data);
 
       if (CLOUD_FUNCTIONS_ENABLED) {
         try {
@@ -460,12 +511,6 @@ function renderForm({
       }
 
       if (!submittedViaCloudFunction) {
-        const sectorName =
-          allowedSectors.find((s) => s.id === sectorId)?.name ||
-          unitSel?.options?.[unitSel.selectedIndex]?.dataset?.sectorName ||
-          "";
-        const unitName = unitSel?.options?.[unitSel.selectedIndex]?.textContent?.split(" (")[0] || "";
-        const summary = extractApplicantSummary(allFields, data);
         regNumber = generateLocalRegNumber();
 
         await addDoc(collection(db, "registrationForms", form.id, "submissions"), {
@@ -473,14 +518,14 @@ function renderForm({
           formId: form.id,
           formVersion: form.currentVersion || 1,
           idempotencyKey,
-          applicantName: summary.applicantName,
-          applicantNameLower: summary.applicantNameLower,
-          mobileNumber: summary.mobileNumber,
+          applicantName: applicantSummary.applicantName,
+          applicantNameLower: applicantSummary.applicantNameLower,
+          mobileNumber: applicantSummary.mobileNumber,
           sectorId,
-          sectorName,
+          sectorName: resolvedSectorName,
           unitId,
-          unitName,
-          classFilterValue: summary.classFilterValue || "",
+          unitName: resolvedUnitName,
+          classFilterValue: applicantSummary.classFilterValue || "",
           data,
           status: "pending",
           source: "public_web",
@@ -490,34 +535,120 @@ function renderForm({
         });
       }
 
+      const submissionForPass = {
+        registrationNumber: regNumber,
+        applicantName: applicantSummary.applicantName,
+        mobileNumber: applicantSummary.mobileNumber,
+        sectorName: resolvedSectorName,
+        unitName: resolvedUnitName,
+        data,
+      };
+
+      if (hasEPass) {
+        saveLocalEPassReceipt(form.id, submissionForPass);
+      }
+
       const safeRedirectUrl = getSafeRedirectUrl(form.redirectUrl);
-      if (safeRedirectUrl) {
+      if (safeRedirectUrl && !hasEPass) {
         const textSpan = submitBtn.querySelector(".send-btn-text");
         if (textSpan) textSpan.textContent = "Redirecting...";
         window.location.replace(safeRedirectUrl);
         return;
       }
 
+      const isWhatsAppUrl = safeRedirectUrl && /whatsapp\.com|wa\.me/i.test(safeRedirectUrl);
+
       appEl.innerHTML = `
-        <div class="card public-card public-header p-4 text-center success-card-enter">
+        <div class="card public-card success-hero-card text-center success-card-enter">
           <div class="success-check-wrap">
             <svg class="success-check-svg" viewBox="0 0 52 52" aria-hidden="true">
               <circle class="success-check-circle" cx="26" cy="26" r="24" fill="none" />
               <path class="success-check-path" fill="none" d="M15 27l7 7 15-15" />
             </svg>
           </div>
+
           <div class="mb-3">
-            <span class="badge badge-status-published fs-6 px-3 py-2">Registration Confirmed</span>
+            <span class="success-badge-pill">Registration Confirmed</span>
           </div>
-          <h2 class="h4 fw-bold mb-2">${esc(form.title)}</h2>
-          <p class="text-muted mb-3">Thank you. Your registration has been recorded for ${esc(division.name)}.</p>
-          <div class="reg-number-box reg-number-pop mb-4">
-            <div class="small text-uppercase fw-semibold">Unique Registration Number</div>
-            <div class="fs-3 fw-bold font-monospace">${esc(regNumber)}</div>
+
+          <div class="small text-uppercase fw-semibold text-brand mb-1">${esc(division.name)}</div>
+          <h2 class="h3 fw-bold mb-2">${esc(form.title)}</h2>
+          <p class="text-muted small mb-3 mx-auto" style="max-width: 440px;">
+            Your registration has been successfully recorded. Please save your Unique Registration ID${hasEPass ? " and download your E-Pass" : ""}.
+          </p>
+
+          <div class="mb-3">
+            <div class="success-participant-meta">
+              <strong>${esc(applicantSummary.applicantName)}</strong>
+              ${resolvedSectorName ? `<span>&middot;</span><span>${esc(resolvedSectorName)}</span>` : ""}
+              ${resolvedUnitName ? `<span>&middot;</span><span>${esc(resolvedUnitName)}</span>` : ""}
+            </div>
           </div>
-          <button class="btn btn-outline-primary" id="btn-submit-another">Submit Another Registration</button>
+
+          <div class="success-reg-card reg-number-pop mb-4">
+            <div class="success-reg-label mb-1">Unique Registration Number</div>
+            <div class="d-flex align-items-center justify-content-center gap-2 flex-wrap">
+              <span class="success-reg-code font-monospace" id="success-reg-id-text">${esc(regNumber)}</span>
+              <button type="button" class="btn btn-sm btn-light border" id="btn-copy-reg-id" title="Copy Registration Number">
+                Copy
+              </button>
+            </div>
+          </div>
+
+          <div class="success-actions-stack">
+            ${
+              hasEPass
+                ? `<button type="button" class="btn btn-primary success-action-btn" id="btn-download-epass">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Download E-Pass (PNG)</span>
+                  </button>`
+                : ""
+            }
+            ${
+              safeRedirectUrl
+                ? `<a href="${esc(safeRedirectUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-success success-action-btn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                    <span>${isWhatsAppUrl ? "Join WhatsApp Group" : "Continue"}</span>
+                  </a>`
+                : ""
+            }
+            <button type="button" class="btn btn-outline-secondary success-action-btn" id="btn-submit-another">
+              Submit Another Registration
+            </button>
+          </div>
+          <div id="epass-dl-status" class="small text-muted mt-3"></div>
         </div>
       `;
+
+      document.getElementById("btn-copy-reg-id")?.addEventListener("click", async (ev) => {
+        const copyBtn = ev.currentTarget;
+        try {
+          await navigator.clipboard.writeText(regNumber);
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => {
+            copyBtn.textContent = "Copy";
+          }, 1800);
+        } catch {
+          // Ignore clipboard errors
+        }
+      });
+
+      document.getElementById("btn-download-epass")?.addEventListener("click", async (ev) => {
+        const dlBtn = ev.currentTarget;
+        const statusEl = document.getElementById("epass-dl-status");
+        dlBtn.disabled = true;
+        dlBtn.querySelector("span").textContent = "Generating E-Pass...";
+        if (statusEl) statusEl.textContent = "";
+        try {
+          await downloadSingleEPassPng(ePassCfg, submissionForPass, form);
+          if (statusEl) statusEl.textContent = "E-Pass PNG image downloaded successfully.";
+        } catch (dlErr) {
+          if (statusEl) statusEl.textContent = dlErr.message || "Failed to generate E-Pass PNG.";
+        } finally {
+          dlBtn.disabled = false;
+          dlBtn.querySelector("span").textContent = "Download E-Pass (PNG)";
+        }
+      });
 
       document.getElementById("btn-submit-another")?.addEventListener("click", () => {
         renderForm({
@@ -638,6 +769,89 @@ function collectFormValues(formEl, fields) {
     }
   }
   return data;
+}
+
+function renderEPassRetrievalView({ division, form, onBack }) {
+  const ePassCfg = form.settings?.ePass;
+  appEl.innerHTML = `
+    <div class="card public-card public-header p-4 mb-3">
+      <div><span class="public-division-badge">${esc(division.name)}</span></div>
+      <h1 class="public-title">${esc(form.title)}</h1>
+      <p class="text-muted small mb-0 mt-1">Re-download your existing E-Pass without creating a new registration.</p>
+    </div>
+
+    <form id="epass-lookup-form" class="card public-card p-3 p-md-4">
+      <div id="epass-lookup-err" class="alert alert-danger small d-none"></div>
+      <div id="epass-lookup-ok" class="alert alert-success small d-none"></div>
+
+      <div class="mb-3">
+        <label class="form-label required-asterisk" for="ep-reg-id">Unique Registration Number</label>
+        <input type="text" class="form-control" id="ep-reg-id" placeholder="e.g. BDK-2026-A1B2C3" required />
+      </div>
+      <div class="mb-3">
+        <label class="form-label required-asterisk" for="ep-mobile">Registered Mobile Number</label>
+        <input type="tel" class="form-control" id="ep-mobile" placeholder="10-digit registered mobile number" required />
+        <div class="form-text">Used to verify ownership before granting access to your E-Pass.</div>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2 justify-content-between mt-3">
+        <button type="button" class="btn btn-outline-secondary" id="ep-back-btn">Back to Registration Form</button>
+        <button type="submit" class="btn btn-primary" id="ep-verify-btn">Verify &amp; Download E-Pass</button>
+      </div>
+    </form>
+  `;
+
+  document.getElementById("ep-back-btn")?.addEventListener("click", onBack);
+  document.getElementById("epass-lookup-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById("epass-lookup-err");
+    const okBox = document.getElementById("epass-lookup-ok");
+    const btn = document.getElementById("ep-verify-btn");
+    errBox.classList.add("d-none");
+    okBox.classList.add("d-none");
+
+    const regId = document.getElementById("ep-reg-id").value.trim().toUpperCase();
+    const mobile = document.getElementById("ep-mobile").value.replace(/\D/g, "");
+    if (!regId || mobile.length < 10) {
+      errBox.textContent = "Please enter a valid Registration Number and 10-digit Mobile Number.";
+      errBox.classList.remove("d-none");
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Verifying...";
+    try {
+      let verifiedSub = null;
+      if (CLOUD_FUNCTIONS_ENABLED) {
+        const endpoint = `https://${FUNCTIONS_REGION}-${firebaseConfig.projectId}.cloudfunctions.net/retrieveEPass`;
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ formId: form.id, registrationNumber: regId, mobileNumber: mobile }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.error || "Verification failed.");
+        verifiedSub = payload.submission;
+      } else {
+        verifiedSub = findLocalEPassReceipt(form.id, regId, mobile);
+        if (!verifiedSub) {
+          throw new Error(
+            "No matching registration found on this device. For cross-device E-Pass retrieval, please contact your Unit/Division Admin or enable Cloud Functions."
+          );
+        }
+      }
+
+      await downloadSingleEPassPng(ePassCfg, verifiedSub, form);
+      okBox.textContent = `Verified! E-Pass PNG downloaded for ${verifiedSub.applicantName || regId}.`;
+      okBox.classList.remove("d-none");
+    } catch (err) {
+      errBox.textContent = err.message || "Unable to verify registration.";
+      errBox.classList.remove("d-none");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Verify & Download E-Pass";
+    }
+  });
 }
 
 init();

@@ -26,6 +26,7 @@ import {
   limit,
   startAfter,
   serverTimestamp,
+  runTransaction,
   dedupedRead,
   callFunction,
 } from "../core/db.js";
@@ -302,4 +303,248 @@ export async function syncFormAggregates(formId, fullResync = false) {
     invalidateCache("forms_");
     return summary;
   });
+}
+
+async function cleanupSubmissionFiles(formId, subData) {
+  if (!subData?.data || typeof subData.data !== "object") return;
+  const uploadPrefix = `public-uploads/${formId}/`;
+  for (const val of Object.values(subData.data)) {
+    if (
+      val &&
+      typeof val === "object" &&
+      typeof val.path === "string" &&
+      val.path.startsWith(uploadPrefix)
+    ) {
+      await deleteObject(ref(storage, val.path)).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Safely deletes selected submission records in Firestore batches (<= 400 per batch),
+ * cleans up exclusive uploaded files, and reports any partial failures.
+ */
+export async function bulkDeleteSubmissions(formId, submissionIds = [], onProgress = null) {
+  if (!formId || !Array.isArray(submissionIds) || submissionIds.length === 0) {
+    return { deletedCount: 0, failedIds: [] };
+  }
+
+  const uniqueIds = Array.from(new Set(submissionIds.filter(Boolean)));
+  const CHUNK = 300;
+  let deletedCount = 0;
+  const failedIds = [];
+
+  for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+    const chunk = uniqueIds.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    const validChunkIds = [];
+
+    for (const id of chunk) {
+      try {
+        const subRef = doc(db, "registrationForms", formId, "submissions", id);
+        const snap = await getDoc(subRef);
+        if (snap.exists()) {
+          await cleanupSubmissionFiles(formId, snap.data());
+          batch.delete(subRef);
+          validChunkIds.push(id);
+        }
+      } catch {
+        failedIds.push(id);
+      }
+    }
+
+    if (validChunkIds.length > 0) {
+      try {
+        await batch.commit();
+        for (const id of validChunkIds) {
+          removeLocalCollectionItem(`submissions_${formId}`, id);
+        }
+        deletedCount += validChunkIds.length;
+      } catch {
+        failedIds.push(...validChunkIds);
+      }
+    }
+
+    if (onProgress) {
+      onProgress(Math.min(i + chunk.length, uniqueIds.length), uniqueIds.length);
+    }
+  }
+
+  invalidateCache(`aggregates_${formId}`);
+  invalidateCache("forms_");
+  await syncFormAggregates(formId, true).catch(() => {});
+
+  return { deletedCount, failedIds };
+}
+
+/**
+ * Safely deletes ALL submissions belonging ONLY to the specified registration form.
+ * Never touches form configuration, E-Pass templates, other forms, or org data.
+ */
+export async function deleteAllFormSubmissions(formId, onProgress = null) {
+  if (!formId) throw new Error("Form ID is required.");
+  const colRef = collection(db, "registrationForms", formId, "submissions");
+  let deletedCount = 0;
+  const failedIds = [];
+
+  while (true) {
+    const snap = await getDocs(query(colRef, limit(300)));
+    if (snap.empty) break;
+
+    const batch = writeBatch(db);
+    for (const d of snap.docs) {
+      await cleanupSubmissionFiles(formId, d.data());
+      batch.delete(d.ref);
+    }
+
+    try {
+      await batch.commit();
+      deletedCount += snap.size;
+      if (onProgress) onProgress(deletedCount);
+    } catch {
+      snap.docs.forEach((d) => failedIds.push(d.id));
+      break;
+    }
+
+    if (snap.size < 300) break;
+  }
+
+  clearLocalCollection(`submissions_${formId}`);
+  invalidateCache(`aggregates_${formId}`);
+  invalidateCache("forms_");
+  await syncFormAggregates(formId, true).catch(() => {});
+
+  return { deletedCount, failedIds };
+}
+
+/**
+ * Queries Firestore directly by unique registrationNumber within the given form.
+ */
+export async function verifyRegistrationForScanner(formId, registrationNumber) {
+  const cleanFormId = String(formId || "").trim();
+  const cleanRegId = String(registrationNumber || "").trim().toUpperCase();
+  if (!cleanFormId || !cleanRegId) return null;
+
+  const colRef = collection(db, "registrationForms", cleanFormId, "submissions");
+  const snap = await getDocs(
+    query(colRef, where("registrationNumber", "==", cleanRegId), limit(1))
+  );
+  if (!snap.empty) {
+    const d = snap.docs[0];
+    return { id: d.id, ...d.data() };
+  }
+
+  // Fallback: check by document ID if someone encoded doc ID
+  const byId = await getDoc(doc(db, "registrationForms", cleanFormId, "submissions", cleanRegId));
+  if (byId.exists()) {
+    return { id: byId.id, ...byId.data() };
+  }
+  return null;
+}
+
+/**
+ * Atomic transaction-safe entry check-in.
+ * Prevents duplicate check-ins when multiple scanners scan simultaneously.
+ */
+export async function confirmParticipantCheckIn(
+  formId,
+  submissionId,
+  adminUser,
+  allowUnapproved = false
+) {
+  if (!formId || !submissionId) throw new Error("Missing form or submission ID.");
+  if (!adminUser?.uid) throw new Error("Authorized admin session is required.");
+
+  const subRef = doc(db, "registrationForms", formId, "submissions", submissionId);
+
+  const txResult = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(subRef);
+    if (!snap.exists()) {
+      throw new Error("Invalid QR Code – Registration Not Found.");
+    }
+    const data = snap.data();
+
+    if (data.status === "rejected") {
+      throw new Error("This registration was rejected and cannot be checked in.");
+    }
+    if (data.status !== "approved" && !allowUnapproved) {
+      throw new Error("Registration is not approved yet. Admin override is required.");
+    }
+    if (data.checkedIn === true) {
+      return {
+        alreadyCheckedIn: true,
+        submission: { id: snap.id, ...data },
+      };
+    }
+
+    const now = serverTimestamp();
+    const patch = {
+      checkedIn: true,
+      checkedInAt: now,
+      checkedInBy: adminUser.uid,
+      checkedInByEmail: adminUser.email || "",
+      updatedAt: now,
+    };
+    tx.update(subRef, patch);
+
+    return {
+      alreadyCheckedIn: false,
+      submission: {
+        id: snap.id,
+        ...data,
+        checkedIn: true,
+        checkedInAt: new Date(),
+        checkedInBy: adminUser.uid,
+        checkedInByEmail: adminUser.email || "",
+      },
+    };
+  });
+
+  // Update local cache
+  const local = getLocalCollection(`submissions_${formId}`);
+  if (local && txResult.submission) {
+    mergeLocalCollectionDelta(`submissions_${formId}`, [txResult.submission], Date.now());
+  }
+
+  return txResult;
+}
+
+/**
+ * Computes live scanner statistics from actual Firestore submission records.
+ */
+export async function getScannerStats(formId, forceSync = false) {
+  if (!formId) return { totalRegistered: 0, totalCheckedIn: 0, remaining: 0, todayCheckIns: 0 };
+  if (forceSync || !getLocalCollection(`submissions_${formId}`)) {
+    await syncFormAggregates(formId, forceSync);
+  }
+  const local = getLocalCollection(`submissions_${formId}`);
+  const items = (local?.items || []).filter((s) => s.status !== "rejected");
+
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startMs = startOfToday.getTime();
+
+  let totalCheckedIn = 0;
+  let todayCheckIns = 0;
+
+  for (const s of items) {
+    if (s.checkedIn === true) {
+      totalCheckedIn++;
+      const ms = s.checkedInAt?.toMillis
+        ? s.checkedInAt.toMillis()
+        : s.checkedInAt
+          ? new Date(s.checkedInAt).getTime() || 0
+          : 0;
+      if (ms >= startMs) {
+        todayCheckIns++;
+      }
+    }
+  }
+
+  return {
+    totalRegistered: items.length,
+    totalCheckedIn,
+    remaining: Math.max(0, items.length - totalCheckedIn),
+    todayCheckIns,
+  };
 }

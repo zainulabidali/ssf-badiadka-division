@@ -40,6 +40,10 @@ const ROUTES = {
     import("../admin/analytics.js").then((m) => m.renderAnalytics(viewContainer, params)),
   "excel-tools": () =>
     import("../admin/excel-tools.js").then((m) => m.renderExcelTools(viewContainer)),
+  "epass-scanner": (params) =>
+    import("../admin/epass-scanner.js").then((m) =>
+      m.renderEPassScanner(viewContainer, params, navigate, currentUser)
+    ),
   "division-admins": () =>
     import("../admin/division-admins.js").then((m) =>
       m.renderDivisionAdmins(viewContainer, currentSession)

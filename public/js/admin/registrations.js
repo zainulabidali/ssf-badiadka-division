@@ -173,7 +173,10 @@ export async function renderRegistrations(container, navigate, currentUser = nul
                     <tr>
                       <td class="text-muted small fw-semibold">${idx + 1}</td>
                       <td>
-                        <div class="fw-semibold text-dark">${esc(f.title)}</div>
+                        <div class="fw-semibold text-dark">
+                          ${esc(f.title)}
+                          ${f.settings?.ePass?.enabled ? `<span class="badge bg-primary-subtle text-primary ms-1" style="font-size: 0.7rem;">E-Pass</span>` : ""}
+                        </div>
                         <div class="small text-muted font-monospace d-none d-md-block">/register/${esc(f.slug)}</div>
                         <div class="small text-muted d-md-none">${Number(f.submissionCount || 0)} submissions</div>
                       </td>

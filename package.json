@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node server.js",
-    "test": "node --test tests/validation.test.js",
+    "test": "node --test tests/validation.test.js tests/epass.test.js",
     "preview": "firebase hosting:channel:deploy preview --expires 7d --project ssf-badiadka-division",
     "deploy:hosting": "firebase deploy --only hosting --project ssf-badiadka-division",
     "hosting:releases": "firebase hosting:releases:list --project ssf-badiadka-division",

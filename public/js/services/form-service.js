@@ -5,6 +5,7 @@ import {
   deleteObject,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 import { storage, DIVISION_ID } from "../config/firebase-config.js";
+import { normalizeEPassConfig, deleteEPassTemplate } from "./epass-service.js";
 import { getActiveAdminRole, getActiveDivisionId } from "../core/session-state.js";
 import {
   getCached,
@@ -304,6 +305,10 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     ? flattenSectionsToFields(sections)
     : (formData.fields || []).map((f, idx) => ({ ...f, order: idx + 1 }));
 
+  const ePassSettings = formData.ePassConfig
+    ? normalizeEPassConfig(formData.ePassConfig)
+    : null;
+
   if (!formData.id) {
     const status = publish ? "published" : "draft";
     const docPayload = {
@@ -321,6 +326,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       allowedUnitIds,
       fields,
       ...(sections ? { sections } : {}),
+      ...(ePassSettings ? { settings: { ePass: ePassSettings } } : {}),
       currentVersion: 1,
       submissionCount: 0,
       createdAt: serverTimestamp(),
@@ -342,6 +348,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         organizationPosition,
         fields,
         ...(sections ? { sections } : {}),
+        ...(ePassSettings ? { settings: { ePass: ePassSettings } } : {}),
         publishedAt: serverTimestamp(),
       });
     }
@@ -355,6 +362,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       Date.now()
     );
     invalidateCache("forms_");
+    invalidateCache("public_form_");
     return ref.id;
   }
 
@@ -382,6 +390,9 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     allowedUnitIds,
     fields,
     ...(sections ? { sections } : {}),
+    ...(ePassSettings
+      ? { settings: { ...(existing.settings || {}), ePass: ePassSettings } }
+      : {}),
     currentVersion: nextVersion,
     updatedAt: serverTimestamp(),
     ...(publish && !existing.publishedAt ? { publishedAt: serverTimestamp() } : {}),
@@ -399,6 +410,9 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       organizationPosition,
       fields,
       ...(sections ? { sections } : {}),
+      ...(ePassSettings
+        ? { settings: { ...(existing.settings || {}), ePass: ePassSettings } }
+        : {}),
       publishedAt: serverTimestamp(),
     });
   }
@@ -426,6 +440,9 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         allowedUnitIds,
         fields,
         ...(sections ? { sections } : {}),
+        ...(ePassSettings
+          ? { settings: { ...(existing.settings || {}), ePass: ePassSettings } }
+          : {}),
         currentVersion: nextVersion,
         updatedAt: new Date(),
       },
@@ -433,6 +450,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     Date.now()
   );
   invalidateCache("forms_");
+  invalidateCache("public_form_");
   return formData.id;
 }
 
@@ -479,6 +497,7 @@ export async function duplicateRegistrationForm(formId, userUid = "") {
     allowedUnitIds: source.allowedUnitIds || [],
     fields: source.fields || [],
     ...(Array.isArray(source.sections) ? { sections: source.sections } : {}),
+    ...(source.settings ? { settings: source.settings } : {}),
     currentVersion: 1,
     submissionCount: 0,
     createdAt: serverTimestamp(),
@@ -543,6 +562,9 @@ export async function deleteRegistrationForm(formId) {
 
   if (formData?.logoPath && String(formData.logoPath).startsWith("form-logos/")) {
     await deleteObject(ref(storage, formData.logoPath)).catch(() => {});
+  }
+  if (formData?.settings?.ePass?.templatePath) {
+    await deleteEPassTemplate(formData.settings.ePass.templatePath);
   }
 
   await deleteDoc(formRef);

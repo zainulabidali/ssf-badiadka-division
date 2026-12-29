@@ -4,6 +4,8 @@ import {
   fetchSubmissionsPage,
   performSubmissionAction,
   bulkApproveSubmissions,
+  bulkDeleteSubmissions,
+  deleteAllFormSubmissions,
   getFormAggregateSummary,
   syncFormAggregates,
 } from "../services/submission-service.js";
@@ -15,7 +17,11 @@ import {
   renderLoading,
   renderError,
 } from "../core/ui.js";
-import { exportRegistrationsServer } from "../services/excel-service.js";
+import { exportRegistrationsServer, getSubmissionsForExport } from "../services/excel-service.js";
+import {
+  downloadSingleEPassPng,
+  generateBulkEPassZip,
+} from "../services/epass-service.js";
 
 export async function renderSubmissions(container, params = {}, navigate) {
   renderLoading(container, "Loading submissions...");
@@ -47,6 +53,10 @@ export async function renderSubmissions(container, params = {}, navigate) {
     let summary = null;
     let selectedIds = new Set();
     let queryError = "";
+    let ePassScope = "all";
+    let ePassSectorId = "";
+    let ePassUnitId = "";
+    let isDeleting = false;
 
     const loadPageOnly = async (resetPagination = true) => {
       if (resetPagination) {
@@ -115,6 +125,8 @@ export async function renderSubmissions(container, params = {}, navigate) {
         : units;
 
       const totalCount = summary?.total ?? currentForm?.submissionCount ?? 0;
+      const ePassCfg = currentForm?.settings?.ePass;
+      const hasEPass = Boolean(ePassCfg?.enabled && ePassCfg?.templateUrl);
 
       container.innerHTML = `
         <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -133,6 +145,11 @@ export async function renderSubmissions(container, params = {}, navigate) {
             </select>
             <button class="btn btn-outline-primary btn-sm text-nowrap" id="sub-analytics-btn">Analytics</button>
             <button class="btn btn-outline-secondary btn-sm text-nowrap" id="sub-export-btn">Export Excel</button>
+            ${
+              totalCount > 0
+                ? `<button class="btn btn-outline-danger btn-sm text-nowrap" id="sub-delete-all-btn">Delete All</button>`
+                : ""
+            }
           </div>
         </div>
 
@@ -214,10 +231,95 @@ export async function renderSubmissions(container, params = {}, navigate) {
           <div class="fw-semibold small text-brand">
             <span id="sub-selected-count">${selectedIds.size}</span> selected
           </div>
-          <div class="d-flex gap-2">
+          <div class="d-flex flex-wrap gap-2">
             <button class="btn btn-sm btn-success" id="sub-bulk-approve-btn">Approve Selected</button>
+            <button class="btn btn-sm btn-danger" id="sub-bulk-delete-btn">Delete Selected</button>
             <button class="btn btn-sm btn-outline-secondary" id="sub-bulk-clear-btn">Clear Selection</button>
           </div>
+        </div>
+
+        <!-- E-Pass Management Section (Advanced Download Filters) -->
+        <div class="card p-3 mb-3 ${hasEPass ? "border-primary-subtle" : "bg-light"}">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div>
+              <div class="fw-bold small">E-Pass Management</div>
+              <div class="small text-muted">
+                ${
+                  hasEPass
+                    ? "Download E-Pass PNG images in a ZIP archive for all registrations, a specific sector, or a specific unit."
+                    : "E-Pass is not enabled for this form yet. Enable it in Form Builder to generate E-Passes."
+                }
+              </div>
+            </div>
+            ${
+              hasEPass
+                ? `<span class="badge bg-primary-subtle text-primary" id="epass-eligible-badge">Calculating eligible E-Passes...</span>`
+                : `<button type="button" class="btn btn-sm btn-outline-primary" id="epass-configure-btn">Configure E-Pass</button>`
+            }
+          </div>
+
+          ${
+            hasEPass
+              ? `
+            <div class="row g-2 align-items-end pt-2 border-top">
+              <div class="col-12 col-md-3">
+                <label class="form-label small fw-semibold mb-1" for="epass-scope-select">Download Scope</label>
+                <select class="form-select form-select-sm" id="epass-scope-select">
+                  <option value="all" ${ePassScope === "all" ? "selected" : ""}>All Registrations</option>
+                  <option value="sector" ${ePassScope === "sector" ? "selected" : ""}>Specific Sector</option>
+                  <option value="unit" ${ePassScope === "unit" ? "selected" : ""}>Specific Unit</option>
+                </select>
+              </div>
+
+              ${
+                ePassScope === "sector" || ePassScope === "unit"
+                  ? `
+                <div class="col-12 col-md-3">
+                  <label class="form-label small fw-semibold mb-1" for="epass-sector-select">Sector</label>
+                  <select class="form-select form-select-sm" id="epass-sector-select">
+                    <option value="">Select Sector...</option>
+                    ${sectors
+                      .map(
+                        (s) =>
+                          `<option value="${esc(s.id)}" ${ePassSectorId === s.id ? "selected" : ""}>${esc(s.name)}</option>`
+                      )
+                      .join("")}
+                  </select>
+                </div>
+              `
+                  : ""
+              }
+
+              ${
+                ePassScope === "unit"
+                  ? `
+                <div class="col-12 col-md-3">
+                  <label class="form-label small fw-semibold mb-1" for="epass-unit-select">Unit</label>
+                  <select class="form-select form-select-sm" id="epass-unit-select" ${!ePassSectorId ? "disabled" : ""}>
+                    <option value="">${ePassSectorId ? "Select Unit..." : "Select Sector first..."}</option>
+                    ${(ePassSectorId ? units.filter((u) => u.sectorId === ePassSectorId) : [])
+                      .map(
+                        (u) =>
+                          `<option value="${esc(u.id)}" ${ePassUnitId === u.id ? "selected" : ""}>${esc(u.name)}</option>`
+                      )
+                      .join("")}
+                  </select>
+                </div>
+              `
+                  : ""
+              }
+
+              <div class="col-12 col-md-3 ms-md-auto d-grid">
+                <button type="button" class="btn btn-sm btn-primary" id="epass-dl-zip-btn"
+                  ${(ePassScope === "sector" && !ePassSectorId) || (ePassScope === "unit" && (!ePassSectorId || !ePassUnitId)) ? "disabled" : ""}>
+                  Download E-Passes (ZIP)
+                </button>
+              </div>
+            </div>
+            <div id="epass-zip-progress" class="small text-primary fw-semibold mt-2 d-none"></div>
+          `
+              : ""
+          }
         </div>
 
         ${
@@ -280,10 +382,17 @@ export async function renderSubmissions(container, params = {}, navigate) {
                         </span>
                       </td>
                       <td class="text-end">
-                        <button class="btn btn-sm btn-outline-primary btn-view-sub text-nowrap" data-id="${esc(item.id)}">
-                          <span class="d-none d-md-inline">View Details</span>
-                          <span class="d-md-none">View</span>
-                        </button>
+                        <div class="d-inline-flex gap-1">
+                          ${
+                            hasEPass
+                              ? `<button class="btn btn-sm btn-outline-success btn-dl-epass text-nowrap" data-id="${esc(item.id)}" title="Download E-Pass PNG">E-Pass</button>`
+                              : ""
+                          }
+                          <button class="btn btn-sm btn-outline-primary btn-view-sub text-nowrap" data-id="${esc(item.id)}">
+                            <span class="d-none d-md-inline">View Details</span>
+                            <span class="d-md-none">View</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   `
@@ -315,11 +424,52 @@ export async function renderSubmissions(container, params = {}, navigate) {
               <div class="modal-body" id="sub-modal-body"></div>
               <div class="modal-footer justify-content-between">
                 <button class="btn btn-outline-danger btn-sm" id="sub-delete-btn">Delete</button>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
+                  ${
+                    hasEPass
+                      ? `<button class="btn btn-outline-primary btn-sm" id="sub-modal-epass-btn">Download E-Pass</button>`
+                      : ""
+                  }
                   <button class="btn btn-outline-secondary btn-sm" id="sub-edit-save-btn">Save Edits</button>
                   <button class="btn btn-danger btn-sm" id="sub-reject-btn">Reject</button>
                   <button class="btn btn-success btn-sm" id="sub-approve-btn">Approve</button>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bulk / Delete All Confirmation Modal -->
+        <div class="modal fade" id="bulkDeleteModal" tabindex="-1" aria-labelledby="bulkDeleteModalTitle" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-danger">
+              <div class="modal-header bg-danger-subtle text-danger-emphasis">
+                <div class="d-flex align-items-center gap-2">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                  </svg>
+                  <h5 class="modal-title fw-bold mb-0" id="bulkDeleteModalTitle">Delete Selected Registrations?</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+              </div>
+              <div class="modal-body">
+                <p class="mb-2" id="bulkDeleteModalMsg"></p>
+                <div class="alert alert-warning small mb-2">
+                  This only deletes submission records for <strong>${esc(currentForm?.title || "")}</strong>. Form settings, E-Pass templates, sectors, units, and other forms remain untouched.
+                </div>
+                <div id="bulkDeleteAckWrap" class="form-check mt-3 d-none">
+                  <input class="form-check-input" type="checkbox" id="bulkDeleteAckCheck" />
+                  <label class="form-check-label small fw-semibold text-danger" for="bulkDeleteAckCheck">
+                    I understand this will permanently delete ALL submissions for this registration form.
+                  </label>
+                </div>
+                <div id="bulkDeleteProgress" class="small text-danger fw-semibold mt-2 d-none"></div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal" id="bulkDeleteCancelBtn">Cancel</button>
+                <button type="button" class="btn btn-danger btn-sm" id="bulkDeleteConfirmBtn">Yes, Delete Records</button>
               </div>
             </div>
           </div>
@@ -334,6 +484,10 @@ export async function renderSubmissions(container, params = {}, navigate) {
         selectedFormId = e.target.value;
         currentForm = await getRegistrationForm(selectedFormId);
         filters = { search: "", sectorId: "", unitId: "", classFilterValue: "" };
+        selectedIds.clear();
+        ePassScope = "all";
+        ePassSectorId = "";
+        ePassUnitId = "";
         await loadPageAndSummary(true);
         render();
       });
@@ -434,6 +588,224 @@ export async function renderSubmissions(container, params = {}, navigate) {
         } catch (err) {
           showToast(err.message, "error");
         }
+      });
+
+      document.getElementById("epass-configure-btn")?.addEventListener("click", () => {
+        navigate("form-builder", { formId: selectedFormId });
+      });
+
+      const updateEligibleEPassCount = async () => {
+        const badge = document.getElementById("epass-eligible-badge");
+        if (!badge) return;
+        if (ePassScope === "sector" && !ePassSectorId) {
+          badge.textContent = "Select a Sector";
+          return;
+        }
+        if (ePassScope === "unit" && (!ePassSectorId || !ePassUnitId)) {
+          badge.textContent = "Select Sector & Unit";
+          return;
+        }
+        try {
+          const items = await getSubmissionsForExport(selectedFormId, {
+            sectorId: ePassScope !== "all" ? ePassSectorId : "",
+            unitId: ePassScope === "unit" ? ePassUnitId : "",
+            statusFilter: "active",
+          });
+          const eligible = items.filter((s) => s && (s.registrationNumber || s.id));
+          badge.textContent = `${eligible.length} eligible E-Pass(es) ready`;
+        } catch {
+          badge.textContent = "Ready to download";
+        }
+      };
+
+      updateEligibleEPassCount();
+
+      document.getElementById("epass-scope-select")?.addEventListener("change", (e) => {
+        ePassScope = e.target.value;
+        if (ePassScope === "all") {
+          ePassSectorId = "";
+          ePassUnitId = "";
+        }
+        render();
+      });
+
+      document.getElementById("epass-sector-select")?.addEventListener("change", (e) => {
+        ePassSectorId = e.target.value;
+        ePassUnitId = "";
+        render();
+      });
+
+      document.getElementById("epass-unit-select")?.addEventListener("change", (e) => {
+        ePassUnitId = e.target.value;
+        render();
+      });
+
+      document.getElementById("epass-dl-zip-btn")?.addEventListener("click", async (e) => {
+        const btn = e.target;
+        const progressEl = document.getElementById("epass-zip-progress");
+        btn.disabled = true;
+        btn.textContent = "Preparing ZIP...";
+        if (progressEl) {
+          progressEl.classList.remove("d-none");
+          progressEl.textContent = "Fetching eligible registrations...";
+        }
+        try {
+          const scopeFilters = {
+            sectorId: ePassScope !== "all" ? ePassSectorId : "",
+            unitId: ePassScope === "unit" ? ePassUnitId : "",
+            statusFilter: "active",
+          };
+          const items = await getSubmissionsForExport(selectedFormId, scopeFilters);
+          const slug = currentForm?.slug || selectedFormId;
+          const scopeTag =
+            ePassScope === "unit"
+              ? "unit"
+              : ePassScope === "sector"
+                ? "sector"
+                : "all";
+          const count = await generateBulkEPassZip({
+            form: currentForm,
+            ePassConfig: currentForm?.settings?.ePass,
+            submissions: items,
+            zipFilename: `${slug}-${scopeTag}-epasses.zip`,
+            onProgress: (done, total) => {
+              if (progressEl) {
+                progressEl.textContent = `Generating E-Passes: ${done} / ${total}...`;
+              }
+            },
+          });
+          showToast(`Downloaded ${count} E-Pass(es) in ZIP.`);
+        } catch (err) {
+          showToast(err.message || "Failed to generate E-Pass ZIP.", "error");
+        } finally {
+          if (progressEl) progressEl.classList.add("d-none");
+          render();
+        }
+      });
+
+      // Custom Bulk Delete & Delete All Modal Logic
+      const deleteModalEl = document.getElementById("bulkDeleteModal");
+      const deleteModal = deleteModalEl ? new window.bootstrap.Modal(deleteModalEl) : null;
+      let deleteMode = "selected"; // "selected" | "all"
+
+      const openDeleteConfirmModal = (mode) => {
+        if (!deleteModal || isDeleting) return;
+        deleteMode = mode;
+        const titleEl = document.getElementById("bulkDeleteModalTitle");
+        const msgEl = document.getElementById("bulkDeleteModalMsg");
+        const ackWrap = document.getElementById("bulkDeleteAckWrap");
+        const ackCheck = document.getElementById("bulkDeleteAckCheck");
+        const confirmBtn = document.getElementById("bulkDeleteConfirmBtn");
+        const progressEl = document.getElementById("bulkDeleteProgress");
+
+        progressEl.classList.add("d-none");
+        progressEl.textContent = "";
+        confirmBtn.disabled = false;
+
+        if (mode === "all") {
+          titleEl.textContent = "Delete ALL Submissions?";
+          msgEl.innerHTML = `<strong class="text-danger">WARNING:</strong> You are about to permanently delete <strong>ALL (${Number(totalCount)})</strong> submissions for this registration form. This action cannot be undone.`;
+          ackWrap.classList.remove("d-none");
+          ackCheck.checked = false;
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = "Yes, Delete All Submissions";
+        } else {
+          const count = selectedIds.size;
+          titleEl.textContent = "Delete Selected Registrations?";
+          msgEl.textContent = `You are about to permanently delete ${count} registration record(s). This action cannot be undone. Are you sure you want to continue?`;
+          ackWrap.classList.add("d-none");
+          ackCheck.checked = false;
+          confirmBtn.textContent = "Yes, Delete Records";
+        }
+
+        deleteModal.show();
+      };
+
+      document.getElementById("bulkDeleteAckCheck")?.addEventListener("change", (e) => {
+        const confirmBtn = document.getElementById("bulkDeleteConfirmBtn");
+        if (confirmBtn && deleteMode === "all") {
+          confirmBtn.disabled = !e.target.checked;
+        }
+      });
+
+      document.getElementById("sub-bulk-delete-btn")?.addEventListener("click", () => {
+        if (selectedIds.size === 0) return;
+        openDeleteConfirmModal("selected");
+      });
+
+      document.getElementById("sub-delete-all-btn")?.addEventListener("click", () => {
+        openDeleteConfirmModal("all");
+      });
+
+      document.getElementById("bulkDeleteConfirmBtn")?.addEventListener("click", async () => {
+        if (isDeleting) return;
+        isDeleting = true;
+        const confirmBtn = document.getElementById("bulkDeleteConfirmBtn");
+        const cancelBtn = document.getElementById("bulkDeleteCancelBtn");
+        const progressEl = document.getElementById("bulkDeleteProgress");
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        confirmBtn.textContent = "Deleting...";
+        progressEl.classList.remove("d-none");
+
+        try {
+          if (deleteMode === "all") {
+            progressEl.textContent = "Deleting all submissions for this form...";
+            const res = await deleteAllFormSubmissions(selectedFormId, (done) => {
+              progressEl.textContent = `Deleted ${done} submission(s)...`;
+            });
+            selectedIds.clear();
+            deleteModal.hide();
+            if (res.failedIds.length > 0) {
+              showToast(`Deleted ${res.deletedCount} records; ${res.failedIds.length} failed.`, "error");
+            } else {
+              showToast(`Deleted all ${res.deletedCount} submission(s).`);
+            }
+          } else {
+            const ids = Array.from(selectedIds);
+            progressEl.textContent = `Deleting 0 / ${ids.length} records...`;
+            const res = await bulkDeleteSubmissions(selectedFormId, ids, (done, total) => {
+              progressEl.textContent = `Deleting ${done} / ${total} records...`;
+            });
+            selectedIds.clear();
+            deleteModal.hide();
+            if (res.failedIds.length > 0) {
+              showToast(
+                `Deleted ${res.deletedCount} record(s). ${res.failedIds.length} record(s) failed.`,
+                "error"
+              );
+            } else {
+              showToast(`Deleted ${res.deletedCount} submission(s).`);
+            }
+          }
+          await loadPageAndSummary(true);
+          render();
+        } catch (err) {
+          showToast(err.message || "Delete operation failed.", "error");
+          confirmBtn.disabled = false;
+          cancelBtn.disabled = false;
+          confirmBtn.textContent = "Yes, Delete Records";
+        } finally {
+          isDeleting = false;
+        }
+      });
+
+      container.querySelectorAll(".btn-dl-epass").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const sub = pageData.items.find((x) => x.id === btn.dataset.id);
+          if (!sub) return;
+          btn.disabled = true;
+          btn.textContent = "...";
+          try {
+            await downloadSingleEPassPng(currentForm?.settings?.ePass, sub, currentForm);
+            showToast(`E-Pass PNG downloaded for ${sub.applicantName}.`);
+          } catch (err) {
+            showToast(err.message || "Failed to generate E-Pass.", "error");
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "E-Pass";
+          }
+        });
       });
 
       const onFilterChange = async () => {
@@ -556,6 +928,16 @@ export async function renderSubmissions(container, params = {}, navigate) {
           showToast(err.message, "error");
         }
       };
+
+      document.getElementById("sub-modal-epass-btn")?.addEventListener("click", async () => {
+        if (!activeSub) return;
+        try {
+          await downloadSingleEPassPng(currentForm?.settings?.ePass, activeSub, currentForm);
+          showToast(`E-Pass PNG downloaded for ${activeSub.applicantName}.`);
+        } catch (err) {
+          showToast(err.message || "Failed to generate E-Pass.", "error");
+        }
+      });
 
       document.getElementById("sub-approve-btn")?.addEventListener("click", () => runAction("approve"));
       document.getElementById("sub-reject-btn")?.addEventListener("click", () => runAction("reject"));

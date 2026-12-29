@@ -349,7 +349,11 @@ service cloud.firestore {
         && isValidOptionalTimestamp('createdAt')
         && isValidOptionalTimestamp('updatedAt')
         && isValidOptionalString('createdBy', 1, 128)
-        && isValidOptionalString('updatedBy', 1, 128);
+        && isValidOptionalString('updatedBy', 1, 128)
+        && (!('checkedIn' in data) || data.checkedIn is bool)
+        && isValidOptionalTimestamp('checkedInAt')
+        && isValidOptionalString('checkedInBy', 1, 128)
+        && isValidOptionalString('checkedInByEmail', 0, 254);
     }
 
     function isValidAdminUser(data, userId) {
@@ -367,7 +371,11 @@ service cloud.firestore {
         && isValidOptionalTimestamp('createdAt')
         && isValidOptionalTimestamp('updatedAt')
         && isValidOptionalString('createdBy', 1, 128)
-        && isValidOptionalString('updatedBy', 1, 128);
+        && isValidOptionalString('updatedBy', 1, 128)
+        && (!('checkedIn' in data) || data.checkedIn is bool)
+        && isValidOptionalTimestamp('checkedInAt')
+        && isValidOptionalString('checkedInBy', 1, 128)
+        && isValidOptionalString('checkedInByEmail', 0, 254);
     }
 
     // ===============================================================
@@ -431,6 +439,7 @@ service cloud.firestore {
           return formDoc.status == 'published'
             && isValidSubmission(request.resource.data)
             && request.resource.data.status == 'pending'
+            && !('checkedIn' in request.resource.data)
             && request.resource.data.sectorId is string
             && get(/databases/$(database)/documents/sectors/$(request.resource.data.sectorId)).data.active == true
             && request.resource.data.unitId is string

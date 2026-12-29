@@ -1,4 +1,5 @@
 const { submitRegistration } = require("./src/submit-registration");
+const { retrieveEPass } = require("./src/epass-lookup");
 const { adminSubmissionAction, syncFormAggregates, writeAuditLog } = require("./src/admin-actions");
 const { exportSubmissions } = require("./src/export-data");
 const {
@@ -10,6 +11,7 @@ const {
 } = require("./src/auth-roles");
 
 exports.submitRegistration = submitRegistration;
+exports.retrieveEPass = retrieveEPass;
 exports.adminSubmissionAction = adminSubmissionAction;
 exports.syncFormAggregates = syncFormAggregates;
 exports.writeAuditLog = writeAuditLog;
