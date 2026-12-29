@@ -20,37 +20,56 @@ const mobileSheetUserEmail = document.getElementById("mobile-sheet-user-email");
 
 let currentUser = null;
 let currentSession = null;
+let navSeq = 0;
 const initialHash = window.location.hash.replace(/^#/, "");
 const verifyLinkToken = new URLSearchParams(window.location.search).get("verify") || "";
 let currentRoute = verifyLinkToken ? "verify" : initialHash || "dashboard";
 
 const ROUTES = {
-  dashboard: () => import("../admin/dashboard.js").then((m) => m.renderDashboard(viewContainer, navigate)),
-  organizations: (params) =>
-    import("../admin/organizations.js").then((m) => m.renderOrganizations(viewContainer, params)),
-  registrations: () =>
+  dashboard: (_params, host = viewContainer) =>
+    import("../admin/dashboard.js").then((m) => m.renderDashboard(host, navigate)),
+  organizations: (params, host = viewContainer) =>
+    import("../admin/organizations.js").then((m) => m.renderOrganizations(host, params)),
+  registrations: (_params, host = viewContainer) =>
     import("../admin/registrations.js").then((m) =>
-      m.renderRegistrations(viewContainer, navigate, currentUser)
+      m.renderRegistrations(host, navigate, currentUser)
     ),
-  "form-builder": (params) =>
+  "form-builder": (params, host = viewContainer) =>
     import("../admin/form-builder.js").then((m) =>
-      m.renderFormBuilder(viewContainer, params, navigate, currentUser)
+      m.renderFormBuilder(host, params, navigate, currentUser)
     ),
-  submissions: (params) =>
-    import("../admin/submissions.js").then((m) => m.renderSubmissions(viewContainer, params, navigate)),
-  analytics: (params) =>
-    import("../admin/analytics.js").then((m) => m.renderAnalytics(viewContainer, params)),
-  "excel-tools": () =>
-    import("../admin/excel-tools.js").then((m) => m.renderExcelTools(viewContainer)),
-  "epass-scanner": (params) =>
+  submissions: (params, host = viewContainer) =>
+    import("../admin/submissions.js").then((m) => m.renderSubmissions(host, params, navigate)),
+  analytics: (params, host = viewContainer) =>
+    import("../admin/analytics.js").then((m) => m.renderAnalytics(host, params)),
+  "excel-tools": (_params, host = viewContainer) =>
+    import("../admin/excel-tools.js").then((m) => m.renderExcelTools(host)),
+  "epass-scanner": (params, host = viewContainer) =>
     import("../admin/epass-scanner.js").then((m) =>
-      m.renderEPassScanner(viewContainer, params, navigate, currentUser)
+      m.renderEPassScanner(host, params, navigate, currentUser)
     ),
-  "division-admins": () =>
+  "division-admins": (_params, host = viewContainer) =>
     import("../admin/division-admins.js").then((m) =>
-      m.renderDivisionAdmins(viewContainer, currentSession)
+      m.renderDivisionAdmins(host, currentSession)
     ),
 };
+
+function cleanupActiveUi() {
+  closeMobileOverlays();
+  if (typeof window.__bdkActiveRouteCleanup === "function") {
+    try {
+      window.__bdkActiveRouteCleanup();
+    } catch {
+      // Ignore route cleanup errors
+    }
+    window.__bdkActiveRouteCleanup = null;
+  }
+  // Clean up any stray Bootstrap modal backdrops that can freeze mobile taps
+  document.querySelectorAll(".modal-backdrop").forEach((el) => el.remove());
+  document.body.classList.remove("modal-open");
+  document.body.style.overflow = "";
+  document.body.style.paddingRight = "";
+}
 
 function closeMobileOverlays() {
   sidebarEl?.classList.remove("mobile-open");
@@ -113,12 +132,14 @@ export function navigate(route, params = {}) {
   if (targetRoute === "division-admins" && currentSession?.role !== "super_admin") {
     targetRoute = "dashboard";
   }
+
+  const mySeq = ++navSeq;
   currentRoute = targetRoute;
   if (window.location.hash !== `#${currentRoute}`) {
     history.replaceState(null, "", `#${currentRoute}`);
   }
 
-  closeMobileOverlays();
+  cleanupActiveUi();
 
   // Highlight desktop/drawer sidebar links & bottom sheet links
   document.querySelectorAll(".admin-nav-link").forEach((el) => {
@@ -138,8 +159,33 @@ export function navigate(route, params = {}) {
     el.classList.toggle("active", el.dataset.route === activeMobileKey);
   });
 
-  ROUTES[currentRoute](params);
+  // Isolate each navigation in its own stage container so stale async views cannot overwrite newer pages
+  const stageEl = document.createElement("div");
+  viewContainer.replaceChildren(stageEl);
+
+  const timeoutPromise = new Promise((_, reject) => {
+    setTimeout(() => reject(new Error("Page took too long to respond. Please check your connection.")), 20000);
+  });
+
+  Promise.race([Promise.resolve(ROUTES[targetRoute](params, stageEl)), timeoutPromise]).catch((err) => {
+    if (mySeq !== navSeq || !stageEl.isConnected) return;
+    renderError(stageEl, err?.message || "Failed to load this section.");
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "btn btn-sm btn-primary mt-2";
+    retryBtn.textContent = "Retry";
+    retryBtn.addEventListener("click", () => navigate(targetRoute, params));
+    stageEl.querySelector(".alert, .card")?.appendChild(retryBtn);
+  });
 }
+
+window.addEventListener("hashchange", () => {
+  if (!currentUser || verifyLinkToken) return;
+  const hashRoute = window.location.hash.replace(/^#/, "");
+  if (hashRoute && ROUTES[hashRoute] && hashRoute !== currentRoute) {
+    navigate(hashRoute);
+  }
+});
 
 // Single event delegation for sidebar, mobile bottom nav, and More sheet
 document.querySelectorAll(".admin-nav-link").forEach((el) => {

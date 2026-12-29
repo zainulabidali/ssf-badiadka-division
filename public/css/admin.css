@@ -40,6 +40,8 @@
   align-items: center;
   gap: 0.7rem;
   border: 1px solid transparent;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .admin-sidebar .nav-link svg {
@@ -470,12 +472,16 @@
     max-width: 82vw;
     z-index: 1055;
     transform: translateX(-100%);
-    transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.22s ease;
     overflow-y: auto;
   }
 
   .admin-sidebar.mobile-open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
   }
 
   .mobile-drawer-backdrop {
@@ -485,12 +491,14 @@
     z-index: 1050;
     opacity: 0;
     visibility: hidden;
-    transition: opacity 0.22s ease, visibility 0.22s ease;
+    pointer-events: none;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
   }
 
   .mobile-drawer-backdrop.show {
     opacity: 1;
     visibility: visible;
+    pointer-events: auto;
   }
 
   /* Mobile Top Bar */
@@ -518,6 +526,8 @@
     align-items: center;
     justify-content: center;
     padding: 0;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .mobile-hamburger-btn:active {
@@ -651,7 +661,9 @@
     gap: 0.45rem;
     font-size: 0.8rem;
     font-weight: 600;
-    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.16s ease, color 0.16s ease;
   }
 
   .mobile-nav-item svg {
@@ -686,12 +698,14 @@
     z-index: 1045;
     opacity: 0;
     visibility: hidden;
+    pointer-events: none;
     transition: opacity 0.2s ease, visibility 0.2s ease;
   }
 
   .mobile-sheet-backdrop.show {
     opacity: 1;
     visibility: visible;
+    pointer-events: auto;
   }
 
   .mobile-more-sheet {
@@ -706,11 +720,15 @@
     padding: 0.75rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
     z-index: 1048;
     transform: translateY(100%);
-    transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.22s ease;
   }
 
   .mobile-more-sheet.show {
     transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
   }
 
   .mobile-sheet-handle {
@@ -734,6 +752,8 @@
     align-items: center;
     gap: 0.75rem;
     text-align: left;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .mobile-sheet-link.active {

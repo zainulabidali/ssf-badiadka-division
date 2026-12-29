@@ -88,6 +88,8 @@ export async function renderEPassScanner(container, params = {}, navigate, curre
       isScannerRunning = false;
     };
 
+    window.__bdkActiveRouteCleanup = stopCamera;
+
     const startCamera = async () => {
       cameraError = "";
       const readerEl = document.getElementById("qr-reader");
