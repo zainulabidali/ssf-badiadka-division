@@ -454,6 +454,8 @@ service cloud.firestore {
           || isAllowedPublicSubmission();
         allow update: if isFormDivisionAdmin(formId)
           && isValidSubmission(request.resource.data)
+          && (!('formId' in resource.data) || resource.data.formId == formId)
+          && (!('formId' in request.resource.data) || request.resource.data.formId == formId)
           && areImmutableFieldsUnchanged(['submittedAt', 'createdAt', 'createdBy']);
         allow delete: if isFormDivisionAdmin(formId);
       }

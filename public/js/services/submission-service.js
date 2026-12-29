@@ -419,11 +419,13 @@ export async function deleteAllFormSubmissions(formId, onProgress = null) {
 
 /**
  * Queries Firestore directly by unique registrationNumber within the given form.
+ * If not found in `formId`, checks whether the ID belongs to another registration
+ * without exposing any participant data from other forms.
  */
 export async function verifyRegistrationForScanner(formId, registrationNumber) {
   const cleanFormId = String(formId || "").trim();
   const cleanRegId = String(registrationNumber || "").trim().toUpperCase();
-  if (!cleanFormId || !cleanRegId) return null;
+  if (!cleanFormId || !cleanRegId) return { status: "not_found", submission: null };
 
   const colRef = collection(db, "registrationForms", cleanFormId, "submissions");
   const snap = await getDocs(
@@ -431,15 +433,36 @@ export async function verifyRegistrationForScanner(formId, registrationNumber) {
   );
   if (!snap.empty) {
     const d = snap.docs[0];
-    return { id: d.id, ...d.data() };
+    return { status: "found", submission: { id: d.id, ...d.data() } };
   }
 
-  // Fallback: check by document ID if someone encoded doc ID
+  // Fallback: check by document ID within the assigned form
   const byId = await getDoc(doc(db, "registrationForms", cleanFormId, "submissions", cleanRegId));
   if (byId.exists()) {
-    return { id: byId.id, ...byId.data() };
+    return { status: "found", submission: { id: byId.id, ...byId.data() } };
   }
-  return null;
+
+  // Check if this registration ID belongs to another registration form (boolean existence check only)
+  try {
+    const formsSnap = await getDocs(query(collection(db, "registrationForms"), limit(50)));
+    for (const fDoc of formsSnap.docs) {
+      if (fDoc.id === cleanFormId) continue;
+      const otherSnap = await getDocs(
+        query(
+          collection(db, "registrationForms", fDoc.id, "submissions"),
+          where("registrationNumber", "==", cleanRegId),
+          limit(1)
+        )
+      );
+      if (!otherSnap.empty) {
+        return { status: "wrong_form", submission: null };
+      }
+    }
+  } catch {
+    // Ignore permission errors on other divisions' forms
+  }
+
+  return { status: "not_found", submission: null };
 }
 
 /**
@@ -464,6 +487,9 @@ export async function confirmParticipantCheckIn(
     }
     const data = snap.data();
 
+    if (data.formId && data.formId !== formId) {
+      throw new Error("Invalid E-Pass – This pass belongs to another registration.");
+    }
     if (data.status === "rejected") {
       throw new Error("This registration was rejected and cannot be checked in.");
     }

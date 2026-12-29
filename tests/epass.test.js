@@ -100,18 +100,73 @@ test("E-Pass QR Verification scanner module and route are wired", () => {
   assert.match(scannerSrc, /Invalid QR Code – Registration Not Found/);
   assert.match(scannerSrc, /Confirm Entry \/ Check In/);
   assert.match(scannerSrc, /Scan Next Participant/);
+  assert.match(scannerSrc, /scanner-copy-link-btn/);
+  assert.match(scannerSrc, /\?verify=/);
 
   const routerSrc = fs.readFileSync(
     path.join(__dirname, "../public/js/core/router.js"),
     "utf8"
   );
   assert.match(routerSrc, /"epass-scanner"/);
+  assert.match(routerSrc, /urlFormId/);
 
   const indexHtml = fs.readFileSync(
     path.join(__dirname, "../public/index.html"),
     "utf8"
   );
   assert.match(indexHtml, /data-route="epass-scanner"/);
+});
+
+test("Centralized registration selection state is used across all dashboard sections", () => {
+  const sessionSrc = fs.readFileSync(
+    path.join(__dirname, "../public/js/core/session-state.js"),
+    "utf8"
+  );
+  assert.match(sessionSrc, /export function getSelectedRegistrationId/);
+  assert.match(sessionSrc, /export function setSelectedRegistrationId/);
+  assert.match(sessionSrc, /export function resolveSelectedRegistrationId/);
+
+  for (const file of ["submissions.js", "analytics.js", "excel-tools.js", "epass-scanner.js"]) {
+    const src = fs.readFileSync(path.join(__dirname, `../public/js/admin/${file}`), "utf8");
+    assert.match(src, /resolveSelectedRegistrationId/, `${file} must use resolveSelectedRegistrationId`);
+    assert.match(src, /setSelectedRegistrationId/, `${file} must use setSelectedRegistrationId`);
+  }
+});
+
+test("Strict registration-specific QR verification link locks router, UI, and validates formId", () => {
+  const formSvc = fs.readFileSync(
+    path.join(__dirname, "../public/js/services/form-service.js"),
+    "utf8"
+  );
+  assert.match(formSvc, /export async function getOrCreateScannerToken/);
+  assert.match(formSvc, /export async function getFormByScannerToken/);
+
+  const routerSrc = fs.readFileSync(
+    path.join(__dirname, "../public/js/core/router.js"),
+    "utf8"
+  );
+  assert.match(routerSrc, /verifyLinkToken/);
+  assert.match(routerSrc, /openLockedVerificationView/);
+
+  const scannerSrc = fs.readFileSync(
+    path.join(__dirname, "../public/js/admin/epass-scanner.js"),
+    "utf8"
+  );
+  assert.match(scannerSrc, /lockedMode/);
+  assert.match(scannerSrc, /Invalid E-Pass – This pass belongs to another registration\./);
+
+  const subSvc = fs.readFileSync(
+    path.join(__dirname, "../public/js/services/submission-service.js"),
+    "utf8"
+  );
+  assert.match(subSvc, /wrong_form/);
+  assert.match(subSvc, /data\.formId && data\.formId !== formId/);
+
+  const rulesSrc = fs.readFileSync(
+    path.join(__dirname, "../firestore.rules"),
+    "utf8"
+  );
+  assert.match(rulesSrc, /resource\.data\.formId == formId/);
 });
 
 test("Backend retrieveEPass Cloud Function validates registrationNumber and mobileNumber", () => {

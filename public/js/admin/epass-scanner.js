@@ -1,9 +1,17 @@
-import { listRegistrationForms, getRegistrationForm } from "../services/form-service.js";
+import {
+  listRegistrationForms,
+  getRegistrationForm,
+  getOrCreateScannerToken,
+} from "../services/form-service.js";
 import {
   verifyRegistrationForScanner,
   confirmParticipantCheckIn,
   getScannerStats,
 } from "../services/submission-service.js";
+import {
+  resolveSelectedRegistrationId,
+  setSelectedRegistrationId,
+} from "../core/session-state.js";
 import { esc, formatDate, showToast, renderLoading, renderError } from "../core/ui.js";
 
 let html5QrLoaded = false;
@@ -33,8 +41,10 @@ async function ensureHtml5QrCode() {
 export async function renderEPassScanner(container, params = {}, navigate, currentUser = null) {
   renderLoading(container, "Loading E-Pass QR Verification...");
 
+  const lockedMode = Boolean(params.lockedMode && params.lockedForm);
+
   try {
-    const forms = await listRegistrationForms();
+    const forms = lockedMode ? [params.lockedForm] : await listRegistrationForms();
     if (forms.length === 0) {
       container.innerHTML = `
         <h1 class="h4 fw-bold mb-3">E-Pass QR Verification</h1>
@@ -45,13 +55,19 @@ export async function renderEPassScanner(container, params = {}, navigate, curre
       return;
     }
 
-    const defaultForm =
-      forms.find((f) => f.settings?.ePass?.enabled) ||
-      forms.find((f) => Number(f.submissionCount || 0) > 0) ||
-      forms[0];
-
-    let selectedFormId = params.formId || defaultForm.id;
-    let currentForm = await getRegistrationForm(selectedFormId);
+    let selectedFormId = lockedMode
+      ? params.lockedForm.id
+      : resolveSelectedRegistrationId(
+          forms,
+          params.formId,
+          (list) =>
+            list.find((f) => f.settings?.ePass?.enabled) ||
+            list.find((f) => Number(f.submissionCount || 0) > 0) ||
+            list[0]
+        );
+    let currentForm = lockedMode
+      ? params.lockedForm
+      : await getRegistrationForm(selectedFormId);
     let stats = await getScannerStats(selectedFormId, false);
 
     let html5QrInstance = null;
@@ -153,8 +169,15 @@ export async function renderEPassScanner(container, params = {}, navigate, curre
       }
 
       try {
-        const sub = await verifyRegistrationForScanner(selectedFormId, cleanId);
-        if (!sub) {
+        const res = await verifyRegistrationForScanner(selectedFormId, cleanId);
+        if (res.status === "wrong_form") {
+          lastScanResult = {
+            found: false,
+            regId: cleanId,
+            submission: null,
+            error: "Invalid E-Pass – This pass belongs to another registration.",
+          };
+        } else if (res.status !== "found" || !res.submission) {
           lastScanResult = {
             found: false,
             regId: cleanId,
@@ -164,8 +187,8 @@ export async function renderEPassScanner(container, params = {}, navigate, curre
         } else {
           lastScanResult = {
             found: true,
-            regId: sub.registrationNumber || sub.id,
-            submission: sub,
+            regId: res.submission.registrationNumber || res.submission.id,
+            submission: res.submission,
             error: "",
           };
         }
@@ -387,15 +410,25 @@ export async function renderEPassScanner(container, params = {}, navigate, curre
             <h1 class="h4 fw-bold mb-1">E-Pass QR Verification</h1>
             <p class="text-muted small mb-0">Scan participant E-Pass QR Codes or verify by Registration Number</p>
           </div>
-          <div class="d-flex align-items-center gap-2">
-            <select class="form-select form-select-sm" id="scanner-form-select" style="min-width: 190px;">
-              ${forms
-                .map(
-                  (f) =>
-                    `<option value="${esc(f.id)}" ${f.id === selectedFormId ? "selected" : ""}>${esc(f.title)}</option>`
-                )
-                .join("")}
-            </select>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            ${
+              lockedMode
+                ? `<span class="badge bg-primary-subtle text-primary fs-6 px-3 py-2">${esc(currentForm?.title || "Assigned Registration")}</span>`
+                : `
+              <select class="form-select form-select-sm" id="scanner-form-select" style="min-width: 180px;">
+                ${forms
+                  .map(
+                    (f) =>
+                      `<option value="${esc(f.id)}" ${f.id === selectedFormId ? "selected" : ""}>${esc(f.title)}</option>`
+                  )
+                  .join("")}
+              </select>
+              <button type="button" class="btn btn-sm btn-outline-primary text-nowrap d-inline-flex align-items-center gap-1" id="scanner-copy-link-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copy Verification Link</span>
+              </button>
+            `
+            }
             <button type="button" class="btn btn-sm btn-outline-dark text-nowrap" id="scanner-sync-btn">Sync Stats</button>
           </div>
         </div>
@@ -465,12 +498,47 @@ export async function renderEPassScanner(container, params = {}, navigate, curre
 
       document.getElementById("scanner-form-select")?.addEventListener("change", async (e) => {
         await stopCamera();
-        selectedFormId = e.target.value;
+        selectedFormId = setSelectedRegistrationId(e.target.value);
         currentForm = await getRegistrationForm(selectedFormId);
         lastScanResult = null;
         stats = await getScannerStats(selectedFormId, false);
         refreshStatsDom();
         renderVerificationArea();
+      });
+
+      document.getElementById("scanner-copy-link-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const label = btn.querySelector("span");
+        btn.disabled = true;
+        if (label) label.textContent = "Generating...";
+        try {
+          const token = await getOrCreateScannerToken(selectedFormId);
+          const shareUrl = `${window.location.origin}${window.location.pathname}?verify=${encodeURIComponent(token)}#verify`;
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+          } catch {
+            const ta = document.createElement("textarea");
+            ta.value = shareUrl;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+          }
+          if (label) {
+            label.textContent = "Copied!";
+            setTimeout(() => {
+              label.textContent = "Copy Verification Link";
+            }, 2000);
+          }
+          showToast("Locked QR Verification link copied! Restricted to this registration only.");
+        } catch (err) {
+          showToast(err.message || "Failed to generate verification link.", "error");
+          if (label) label.textContent = "Copy Verification Link";
+        } finally {
+          btn.disabled = false;
+        }
       });
 
       document.getElementById("scanner-sync-btn")?.addEventListener("click", async (e) => {

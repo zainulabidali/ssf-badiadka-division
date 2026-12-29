@@ -574,3 +574,50 @@ export async function deleteRegistrationForm(formId) {
   invalidateCache(`aggregates_${formId}`);
   await auditAction("FORM_DELETE", "registrationForm", formId, {});
 }
+
+function generateSecureTokenHex(byteLen = 16) {
+  const bytes = new Uint8Array(byteLen);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Returns or creates a unique, unguessable scannerToken for a specific registration form.
+ */
+export async function getOrCreateScannerToken(formId) {
+  if (!formId) throw new Error("Form ID is required.");
+  const form = await getRegistrationForm(formId, true);
+  if (!form) throw new Error("Registration form not found.");
+
+  const existingToken = form.settings?.scannerToken;
+  if (typeof existingToken === "string" && existingToken.length >= 24) {
+    return existingToken;
+  }
+
+  const newToken = generateSecureTokenHex(16);
+  const nextSettings = { ...(form.settings || {}), scannerToken: newToken };
+  await updateDoc(doc(db, "registrationForms", formId), {
+    settings: nextSettings,
+    updatedAt: serverTimestamp(),
+  });
+  invalidateCache("forms_");
+  return newToken;
+}
+
+/**
+ * Resolves a registration form exclusively from its unique scannerToken.
+ */
+export async function getFormByScannerToken(token) {
+  const clean = String(token || "").trim();
+  if (!clean || clean.length < 24) return null;
+
+  const q = query(
+    collection(db, "registrationForms"),
+    where("settings.scannerToken", "==", clean),
+    limit(1)
+  );
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  const d = snap.docs[0];
+  return { id: d.id, ...d.data() };
+}

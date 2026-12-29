@@ -1,5 +1,6 @@
 import { loginAdmin, logoutAdmin, watchAdminAuth, formatAuthError } from "./auth.js";
-import { showToast } from "./ui.js";
+import { getFormByScannerToken } from "../services/form-service.js";
+import { showToast, renderError } from "./ui.js";
 
 const authLoadingScreen = document.getElementById("auth-loading-screen");
 const loginScreen = document.getElementById("login-screen");
@@ -20,7 +21,8 @@ const mobileSheetUserEmail = document.getElementById("mobile-sheet-user-email");
 let currentUser = null;
 let currentSession = null;
 const initialHash = window.location.hash.replace(/^#/, "");
-let currentRoute = initialHash || "dashboard";
+const verifyLinkToken = new URLSearchParams(window.location.search).get("verify") || "";
+let currentRoute = verifyLinkToken ? "verify" : initialHash || "dashboard";
 
 const ROUTES = {
   dashboard: () => import("../admin/dashboard.js").then((m) => m.renderDashboard(viewContainer, navigate)),
@@ -69,7 +71,44 @@ function openMoreSheet() {
   mobileMoreBackdrop?.classList.add("show");
 }
 
+async function openLockedVerificationView(token) {
+  // Permanently hide admin navigation, sidebar, and bottom nav in shared link mode
+  sidebarEl?.classList.add("d-none");
+  document.getElementById("mobile-bottom-nav")?.classList.add("d-none");
+  document.querySelector(".mobile-topbar")?.classList.add("d-none");
+  const contentWrap = document.querySelector(".admin-content-wrap");
+  if (contentWrap) {
+    contentWrap.style.marginLeft = "0";
+    contentWrap.style.paddingBottom = "1.5rem";
+  }
+
+  try {
+    const lockedForm = await getFormByScannerToken(token);
+    if (!lockedForm) {
+      renderError(
+        viewContainer,
+        "Invalid or revoked verification link. Please request a valid link from your administrator."
+      );
+      return;
+    }
+    const mod = await import("../admin/epass-scanner.js");
+    await mod.renderEPassScanner(
+      viewContainer,
+      { formId: lockedForm.id, lockedMode: true, lockedForm },
+      navigate,
+      currentUser
+    );
+  } catch (err) {
+    renderError(viewContainer, err.message || "Unable to open verification link.");
+  }
+}
+
 export function navigate(route, params = {}) {
+  if (verifyLinkToken) {
+    openLockedVerificationView(verifyLinkToken);
+    return;
+  }
+
   let targetRoute = ROUTES[route] ? route : "dashboard";
   if (targetRoute === "division-admins" && currentSession?.role !== "super_admin") {
     targetRoute = "dashboard";
@@ -190,6 +229,11 @@ watchAdminAuth((session) => {
   adminShell.classList.remove("d-none");
 
   if (!sameUserAlreadyActive) {
-    navigate(currentRoute);
+    if (verifyLinkToken) {
+      openLockedVerificationView(verifyLinkToken);
+    } else {
+      const urlFormId = new URLSearchParams(window.location.search).get("form") || "";
+      navigate(currentRoute, urlFormId ? { formId: urlFormId } : {});
+    }
   }
 });

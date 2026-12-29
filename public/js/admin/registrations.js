@@ -7,6 +7,7 @@ import {
   normalizeFormSections,
 } from "../services/form-service.js";
 import { getActiveSectors, getAllUnits } from "../services/org-service.js";
+import { setSelectedRegistrationId } from "../core/session-state.js";
 import { esc, formatDate, debounce, showToast, renderLoading, renderEmpty, renderError } from "../core/ui.js";
 
 const SCOPE_LABELS = {
@@ -418,7 +419,10 @@ export async function renderRegistrations(container, navigate, currentUser = nul
 
       // 2. Edit Registration
       container.querySelectorAll(".act-edit-form").forEach((btn) => {
-        btn.addEventListener("click", () => navigate("form-builder", { formId: btn.dataset.id }));
+        btn.addEventListener("click", () => {
+          setSelectedRegistrationId(btn.dataset.id);
+          navigate("form-builder", { formId: btn.dataset.id });
+        });
       });
 
       // 3. Preview Public Form
@@ -484,7 +488,10 @@ export async function renderRegistrations(container, navigate, currentUser = nul
 
       // 5. View Submissions
       container.querySelectorAll(".act-view-subs").forEach((btn) => {
-        btn.addEventListener("click", () => navigate("submissions", { formId: btn.dataset.id }));
+        btn.addEventListener("click", () => {
+          setSelectedRegistrationId(btn.dataset.id);
+          navigate("submissions", { formId: btn.dataset.id });
+        });
       });
 
       // 6. Publish Registration

@@ -10,6 +10,10 @@ import {
   syncFormAggregates,
 } from "../services/submission-service.js";
 import {
+  resolveSelectedRegistrationId,
+  setSelectedRegistrationId,
+} from "../core/session-state.js";
+import {
   esc,
   formatDate,
   debounce,
@@ -43,8 +47,11 @@ export async function renderSubmissions(container, params = {}, navigate) {
       return;
     }
 
-    const defaultForm = forms.find((f) => Number(f.submissionCount || 0) > 0) || forms[0];
-    let selectedFormId = params.formId || defaultForm.id;
+    let selectedFormId = resolveSelectedRegistrationId(
+      forms,
+      params.formId,
+      (list) => list.find((f) => Number(f.submissionCount || 0) > 0) || list[0]
+    );
     let currentForm = await getRegistrationForm(selectedFormId);
     let filters = { search: "", sectorId: "", unitId: "", classFilterValue: "" };
     let cursorStack = [];
@@ -481,7 +488,7 @@ export async function renderSubmissions(container, params = {}, navigate) {
 
     const bindEvents = () => {
       document.getElementById("sub-form-select")?.addEventListener("change", async (e) => {
-        selectedFormId = e.target.value;
+        selectedFormId = setSelectedRegistrationId(e.target.value);
         currentForm = await getRegistrationForm(selectedFormId);
         filters = { search: "", sectorId: "", unitId: "", classFilterValue: "" };
         selectedIds.clear();

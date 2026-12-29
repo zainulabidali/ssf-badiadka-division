@@ -8,6 +8,10 @@ import {
   buildWhatsAppCountSummaryMessage,
   shareTextToWhatsApp,
 } from "../services/excel-service.js";
+import {
+  resolveSelectedRegistrationId,
+  setSelectedRegistrationId,
+} from "../core/session-state.js";
 import { esc, showToast, renderLoading, renderError } from "../core/ui.js";
 
 export async function renderExcelTools(container) {
@@ -33,10 +37,16 @@ export async function renderExcelTools(container) {
         list.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join("");
     };
 
+    const rememberedFormId = resolveSelectedRegistrationId(forms);
     const formOptionsHtml =
       forms.length === 0
         ? `<option value="">No forms available</option>`
-        : forms.map((f) => `<option value="${esc(f.id)}">${esc(f.title)}</option>`).join("");
+        : forms
+            .map(
+              (f) =>
+                `<option value="${esc(f.id)}" ${f.id === rememberedFormId ? "selected" : ""}>${esc(f.title)}</option>`
+            )
+            .join("");
 
     const sectorOptionsHtml = sectors
       .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`)
@@ -434,6 +444,15 @@ export async function renderExcelTools(container) {
     let generatedWaFilename = "whatsapp-count-report.txt";
 
     const waFormEl = document.getElementById("wa-form-id");
+    ["sig-form-id", "exp-form-id", "wa-form-id"].forEach((selId) => {
+      document.getElementById(selId)?.addEventListener("change", (e) => {
+        const val = setSelectedRegistrationId(e.target.value);
+        ["sig-form-id", "exp-form-id", "wa-form-id"].forEach((otherId) => {
+          const otherEl = document.getElementById(otherId);
+          if (otherEl && otherEl.value !== val) otherEl.value = val;
+        });
+      });
+    });
     const waReportTypeEl = document.getElementById("wa-report-type");
     const waSectorEl = document.getElementById("wa-sector-id");
     const waUnitEl = document.getElementById("wa-unit-id");
