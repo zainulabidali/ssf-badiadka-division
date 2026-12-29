@@ -341,7 +341,11 @@ export async function renderAnalytics(container, params = {}) {
       document.getElementById("ana-sync-btn")?.addEventListener("click", async (e) => {
         e.target.disabled = true;
         try {
-          summary = await syncFormAggregates(selectedFormId, Boolean(e.shiftKey));
+          const [synced] = await Promise.all([
+            syncFormAggregates(selectedFormId, Boolean(e.shiftKey)),
+            getRegistrationForm(selectedFormId, true),
+          ]);
+          summary = synced;
           showToast(e.shiftKey ? "Full resync completed." : "Analytics synced with latest changes.");
           render();
         } catch (err) {
