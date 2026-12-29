@@ -55,6 +55,11 @@ export async function renderAnalytics(container, params = {}) {
     const render = async () => {
       const form = await getRegistrationForm(selectedFormId);
       const formTitle = form?.title || forms.find((f) => f.id === selectedFormId)?.title || "Registration";
+      const formOrgName =
+        form?.settings?.organizationName ||
+        form?.organizationName ||
+        forms.find((f) => f.id === selectedFormId)?.settings?.organizationName ||
+        "";
 
       const sectorRows = sectors
         .map((s) => ({ name: s.name, count: Number(summary?.bySector?.[s.id] || 0) }))
@@ -349,6 +354,7 @@ export async function renderAnalytics(container, params = {}) {
       document.getElementById("ana-wa-sector-btn")?.addEventListener("click", () => {
         const msg = buildWhatsAppCountSummaryMessage({
           formTitle,
+          organizationName: formOrgName,
           scopeType: "sector",
           rows: sectorRows,
           totalCount,
@@ -362,6 +368,7 @@ export async function renderAnalytics(container, params = {}) {
           : totalCount;
         const msg = buildWhatsAppCountSummaryMessage({
           formTitle,
+          organizationName: formOrgName,
           scopeType: "unit",
           scopeSubtitle: selectedSectorObj?.name || "",
           rows: unitRows,
@@ -373,6 +380,7 @@ export async function renderAnalytics(container, params = {}) {
       document.getElementById("ana-wa-category-btn")?.addEventListener("click", () => {
         const msg = buildWhatsAppCountSummaryMessage({
           formTitle,
+          organizationName: formOrgName,
           scopeType: "category",
           rows: categoryRows,
           totalCount,

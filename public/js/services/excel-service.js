@@ -630,6 +630,7 @@ export function buildCategoryCountRows(form, byClass = {}) {
  */
 export function buildWhatsAppCountSummaryMessage({
   formTitle = "REGISTRATION",
+  organizationName = "",
   scopeType = "sector",
   scopeSubtitle = "",
   rows = [],
@@ -671,6 +672,10 @@ export function buildWhatsAppCountSummaryMessage({
   const resolvedTotal =
     totalCount !== null && totalCount !== undefined ? Math.max(0, Number(totalCount)) : computedTotal;
   const paddedTotal = String(resolvedTotal).padStart(2, "0");
+  const resolvedOrgName = String(organizationName || "").trim().toUpperCase() || "SMILE";
+  const footerText = resolvedOrgName.endsWith("BADIADKA")
+    ? resolvedOrgName
+    : `${resolvedOrgName} BADIADKA`;
 
   return [
     `*${upperForm}*`,
@@ -680,7 +685,7 @@ export function buildWhatsAppCountSummaryMessage({
     "",
     `TOTAL - ${paddedTotal}`,
     "",
-    `${COPYRIGHT_ICON} SMILE BADIADKA`,
+    `${COPYRIGHT_ICON} ${footerText}`,
   ].join("\n");
 }
 

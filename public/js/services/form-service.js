@@ -308,6 +308,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
   const ePassSettings = formData.ePassConfig
     ? normalizeEPassConfig(formData.ePassConfig)
     : null;
+  const organizationName = String(formData.organizationName || "").trim();
 
   if (!formData.id) {
     const status = publish ? "published" : "draft";
@@ -326,7 +327,10 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       allowedUnitIds,
       fields,
       ...(sections ? { sections } : {}),
-      ...(ePassSettings ? { settings: { ePass: ePassSettings } } : {}),
+      settings: {
+        ...(ePassSettings ? { ePass: ePassSettings } : {}),
+        ...(organizationName ? { organizationName } : {}),
+      },
       currentVersion: 1,
       submissionCount: 0,
       createdAt: serverTimestamp(),
@@ -348,7 +352,10 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         organizationPosition,
         fields,
         ...(sections ? { sections } : {}),
-        ...(ePassSettings ? { settings: { ePass: ePassSettings } } : {}),
+        settings: {
+          ...(ePassSettings ? { ePass: ePassSettings } : {}),
+          ...(organizationName ? { organizationName } : {}),
+        },
         publishedAt: serverTimestamp(),
       });
     }
@@ -376,6 +383,16 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
 
   const nextStatus = publish ? "published" : existing.status || "draft";
 
+  const mergedSettings = {
+    ...(existing.settings || {}),
+    ...(ePassSettings ? { ePass: ePassSettings } : {}),
+  };
+  if (organizationName) {
+    mergedSettings.organizationName = organizationName;
+  } else {
+    delete mergedSettings.organizationName;
+  }
+
   await updateDoc(doc(db, "registrationForms", formData.id), {
     title,
     slug,
@@ -390,9 +407,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
     allowedUnitIds,
     fields,
     ...(sections ? { sections } : {}),
-    ...(ePassSettings
-      ? { settings: { ...(existing.settings || {}), ePass: ePassSettings } }
-      : {}),
+    settings: mergedSettings,
     currentVersion: nextVersion,
     updatedAt: serverTimestamp(),
     ...(publish && !existing.publishedAt ? { publishedAt: serverTimestamp() } : {}),
@@ -410,9 +425,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
       organizationPosition,
       fields,
       ...(sections ? { sections } : {}),
-      ...(ePassSettings
-        ? { settings: { ...(existing.settings || {}), ePass: ePassSettings } }
-        : {}),
+      settings: mergedSettings,
       publishedAt: serverTimestamp(),
     });
   }
@@ -440,9 +453,7 @@ export async function saveRegistrationForm(formData, publish = false, userUid = 
         allowedUnitIds,
         fields,
         ...(sections ? { sections } : {}),
-        ...(ePassSettings
-          ? { settings: { ...(existing.settings || {}), ePass: ePassSettings } }
-          : {}),
+        settings: mergedSettings,
         currentVersion: nextVersion,
         updatedAt: new Date(),
       },

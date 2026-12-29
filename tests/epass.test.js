@@ -169,6 +169,40 @@ test("Strict registration-specific QR verification link locks router, UI, and va
   assert.match(rulesSrc, /resource\.data\.formId == formId/);
 });
 
+test("Per-registration Organization / Department Name is supported in Form Builder, Form Service, and WhatsApp reports", () => {
+  const fbSrc = fs.readFileSync(
+    path.join(__dirname, "../public/js/admin/form-builder.js"),
+    "utf8"
+  );
+  assert.match(fbSrc, /fb-org-name/);
+  assert.match(fbSrc, /Organization \/ Department Name/);
+
+  const formSvc = fs.readFileSync(
+    path.join(__dirname, "../public/js/services/form-service.js"),
+    "utf8"
+  );
+  assert.match(formSvc, /organizationName/);
+
+  const excelSvc = fs.readFileSync(
+    path.join(__dirname, "../public/js/services/excel-service.js"),
+    "utf8"
+  );
+  assert.match(excelSvc, /resolvedOrgName = String\(organizationName \|\| ""\)\.trim\(\)\.toUpperCase\(\) \|\| "SMILE"/);
+  assert.match(excelSvc, /\$\{COPYRIGHT_ICON\} \$\{footerText\}/);
+
+  const analyticsSrc = fs.readFileSync(
+    path.join(__dirname, "../public/js/admin/analytics.js"),
+    "utf8"
+  );
+  assert.match(analyticsSrc, /organizationName:\s*formOrgName/);
+
+  const excelToolsSrc = fs.readFileSync(
+    path.join(__dirname, "../public/js/admin/excel-tools.js"),
+    "utf8"
+  );
+  assert.match(excelToolsSrc, /fullForm\?\.settings\?\.organizationName/);
+});
+
 test("Backend retrieveEPass Cloud Function validates registrationNumber and mobileNumber", () => {
   const fnSrc = fs.readFileSync(
     path.join(__dirname, "../functions/src/epass-lookup.js"),

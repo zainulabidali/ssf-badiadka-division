@@ -42,6 +42,8 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
       ? {
           id: existingForm.id,
           title: existingForm.title || "",
+          organizationName:
+            existingForm.settings?.organizationName || existingForm.organizationName || "",
           slug: existingForm.slug || "",
           instructions: existingForm.instructions || "",
           redirectUrl: existingForm.redirectUrl || "",
@@ -59,6 +61,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
       : {
           id: null,
           title: "",
+          organizationName: "",
           slug: "",
           instructions: "",
           redirectUrl: "",
@@ -135,6 +138,11 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
               <div class="mb-3">
                 <label class="form-label small fw-semibold required-asterisk" for="fb-title">Registration Name</label>
                 <input type="text" class="form-control form-control-sm" id="fb-title" value="${esc(state.title)}" placeholder="e.g. Student Conference 2027" />
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-semibold" for="fb-org-name">Organization / Department Name</label>
+                <input type="text" class="form-control form-control-sm" id="fb-org-name" value="${esc(state.organizationName)}" maxlength="80" placeholder="e.g. HSS, SMILE, HS, SSF" />
+                <div class="form-text">Optional. Used in WhatsApp report footer (e.g. &copy; HSS BADIADKA). Defaults to SMILE if blank.</div>
               </div>
               <div class="mb-3">
                 <label class="form-label small fw-semibold required-asterisk" for="fb-slug">Public URL Slug</label>
@@ -439,6 +447,7 @@ export async function renderFormBuilder(container, params = {}, navigate, curren
 
     const syncTopInputs = () => {
       state.title = document.getElementById("fb-title")?.value || "";
+      state.organizationName = document.getElementById("fb-org-name")?.value || "";
       state.slug = document.getElementById("fb-slug")?.value || "";
       state.instructions = document.getElementById("fb-instructions")?.value || "";
       state.redirectUrl = document.getElementById("fb-redirect-url")?.value || "";

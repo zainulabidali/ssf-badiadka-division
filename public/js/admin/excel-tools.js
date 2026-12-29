@@ -568,6 +568,11 @@ export async function renderExcelTools(container) {
 
       const message = buildWhatsAppCountSummaryMessage({
         formTitle,
+        organizationName:
+          fullForm?.settings?.organizationName ||
+          fullForm?.organizationName ||
+          formMeta?.settings?.organizationName ||
+          "",
         scopeType: reportType,
         scopeSubtitle,
         rows,
